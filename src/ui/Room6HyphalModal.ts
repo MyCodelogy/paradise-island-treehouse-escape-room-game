@@ -20,6 +20,7 @@ export interface Room6HyphalCallbacks {
 
 interface CaseProgressState {
   activeStep: 1 | 2;
+  mobileSubStep: 1 | 2;
   step1ReviewOpen: boolean;
 
   morphSolved: boolean;
@@ -38,6 +39,7 @@ interface CaseProgressState {
 function makeFreshCaseState(): CaseProgressState {
   return {
     activeStep: 1,
+    mobileSubStep: 1,
     step1ReviewOpen: false,
     morphSolved: false,
     morphWrongId: null,
@@ -65,6 +67,7 @@ export class Room6HyphalModal {
   private completionNotified = false;
   private zoomedSpecimenId: HyphalSpecimenId | null = null;
   private zoomedImageTitle = '';
+  private mobileCaseOpen = false;
 
   private progress: Record<'case1' | 'case2', CaseProgressState> = {
     case1: makeFreshCaseState(),
@@ -73,6 +76,10 @@ export class Room6HyphalModal {
 
   constructor(cb: Room6HyphalCallbacks) {
     this.cb = cb;
+  }
+
+  private isMobileViewport(): boolean {
+    return typeof window !== 'undefined' && window.innerWidth < 768;
   }
 
   public isCompleted(): boolean {
@@ -85,6 +92,7 @@ export class Room6HyphalModal {
     this.completionNotified = false;
     this.zoomedSpecimenId = null;
     this.zoomedImageTitle = '';
+    this.mobileCaseOpen = this.isMobileViewport();
     this.progress = {
       case1: makeFreshCaseState(),
       case2: makeFreshCaseState(),
@@ -96,6 +104,9 @@ export class Room6HyphalModal {
     this.isMuted = isMuted;
     if (this.isCompleted()) {
       this.showingComplete = true;
+      this.mobileCaseOpen = false;
+    } else {
+      this.mobileCaseOpen = this.isMobileViewport();
     }
     this.render();
   }
@@ -129,6 +140,7 @@ export class Room6HyphalModal {
       this.progress[id].diagSolved = true;
     }
     this.showingComplete = true;
+    this.mobileCaseOpen = false;
     if (!this.completionNotified) {
       this.completionNotified = true;
       this.cb.onStationBComplete(300);
@@ -150,9 +162,22 @@ export class Room6HyphalModal {
     const c1Done = this.progress.case1.diagSolved;
     const c2Done = this.progress.case2.diagSolved;
     const allDone = c1Done && c2Done;
+    const activeCase = ROOM6_HYPHAL_CASES[this.activeCaseIndex];
+    const activeCaseState = this.progress[activeCase.id];
 
     backdrop.innerHTML = `
-      <div class="r6a-panel r6b-panel" role="dialog" aria-modal="true" aria-label="${ROOM6_STATION_B_HEADER.modalTitle}">
+      <div
+        class="r6a-panel r6b-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="${ROOM6_STATION_B_HEADER.modalTitle}"
+        data-mobile-case="${!this.showingComplete && this.mobileCaseOpen ? 'open' : 'closed'}"
+        data-mobile-complete="${this.showingComplete ? 'true' : 'false'}"
+        data-mobile-step="${activeCaseState.activeStep}"
+        data-mobile-substep="${activeCaseState.mobileSubStep}"
+        data-mobile-morph-solved="${activeCaseState.morphSolved ? 'true' : 'false'}"
+        data-mobile-diag-solved="${activeCaseState.diagSolved ? 'true' : 'false'}"
+      >
         <header class="r6a-header r6b-header">
           <div class="r6a-header-left">
             <span class="r6a-room-pill">${ROOM6_STATION_B_HEADER.roomBadge}</span>
@@ -164,19 +189,26 @@ export class Room6HyphalModal {
               <button type="button" class="r6a-mode-btn ${this.difficulty === 'expert' ? 'active' : ''}" data-diff="expert">EXPERT</button>
             </div>
             <button type="button" class="r6a-util-btn r6a-th-btn ${this.showThai ? 'active' : ''}" data-action="toggle-th">TH Hint / ไทย</button>
-            <button type="button" class="r6a-util-btn" data-action="toggle-sound">${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}</button>
-            <button type="button" class="r6a-close-btn" data-action="close">EXIT (ESC)</button>
+            <button type="button" class="r6a-util-btn" data-action="toggle-sound">
+              <span class="r6a-step-text-desktop">${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}</span>
+              <span class="r6a-step-text-mobile">${this.isMuted ? 'SFX OFF' : 'SFX ON'}</span>
+            </button>
+            <button type="button" class="r6a-close-btn" data-action="close">
+              <span class="r6a-step-text-desktop">EXIT (ESC)</span>
+              <span class="r6a-step-text-mobile">EXIT</span>
+            </button>
           </div>
         </header>
 
         <nav class="r6a-stepper r6b-stepper" aria-label="Hyphal morphology cases">
           ${ROOM6_HYPHAL_CASES.map((cs, idx) => {
             const done = this.progress[cs.id].diagSolved;
-            const active = !this.showingComplete && this.activeCaseIndex === idx;
+            const active = !this.showingComplete && !this.mobileCaseOpen && this.activeCaseIndex === idx;
             return `
               <button type="button" class="r6a-step-tab ${active ? 'active' : ''} ${done ? 'done' : ''}" data-case-tab="${idx}">
                 <span class="r6a-step-dot">${done ? '✓' : idx + 1}</span>
-                <span>${cs.tabTitle}</span>
+                <span class="r6a-step-text-desktop">${cs.tabTitle}</span>
+                <span class="r6a-step-text-mobile">Case ${idx + 1}</span>
               </button>
             `;
           }).join('')}
@@ -184,7 +216,15 @@ export class Room6HyphalModal {
             allDone
               ? `<button type="button" class="r6a-step-tab r6b-summary-tab ${this.showingComplete ? 'active' : ''} done" data-action="show-summary">
                    <span class="r6a-step-dot">★</span>
-                   <span>STATION B SUMMARY</span>
+                   <span class="r6a-step-text-desktop">STATION B SUMMARY</span>
+                   <span class="r6a-step-text-mobile">Summary</span>
+                 </button>`
+              : ''
+          }
+          ${
+            !this.showingComplete
+              ? `<button type="button" class="r6a-step-tab r6a-mobile-case-pill ${this.mobileCaseOpen ? 'active' : ''}" data-action="toggle-mobile-case" aria-pressed="${this.mobileCaseOpen ? 'true' : 'false'}">
+                   <span>Case &amp; Info</span>
                  </button>`
               : ''
           }
@@ -234,6 +274,9 @@ export class Room6HyphalModal {
         <div class="r6a-vignette-badge">${cs.vignetteTitle} • ${cs.specimenBadge}</div>
         <p class="r6a-vignette-text">${cs.vignetteEn}</p>
         ${this.showThai ? `<p class="r6a-th-text" lang="th">${cs.vignetteTh}</p>` : ''}
+        <div class="r6a-mobile-vignette-cta">
+          <button type="button" class="r6a-primary-btn" data-action="close-mobile-case">Next: Inspect Specimen →</button>
+        </div>
       </section>
 
       <main class="r6a-body r6b-body">
@@ -301,6 +344,31 @@ export class Room6HyphalModal {
 
           <!-- RIGHT COLUMN: Separated Step 1 (Morphology) -> Step 2 (Clinical Diagnosis) -->
           <div class="r6b-questions-col">
+            <!-- Mobile-only slim thumbnail strip (Sub-step 2) -->
+            <div class="r6b-mobile-thumb-strip ${isMultiPanel ? 'two-thumbs' : 'one-thumb'}">
+              ${cs.panels
+                .map(
+                  (panel) => `
+                    <button
+                      type="button"
+                      class="r6b-mobile-thumb-btn"
+                      data-zoom-specimen="${panel.specimenId}"
+                      data-zoom-title="${panel.badge} — ${panel.captionEn}"
+                      aria-label="Magnify ${panel.badge}"
+                    >
+                      <span class="r6b-mobile-thumb-img">
+                        ${renderHyphalSpecimenSvg(panel.specimenId, 'panel')}
+                      </span>
+                      <span class="r6b-mobile-thumb-meta">
+                        <span class="r6b-mobile-thumb-badge">${panel.badge.split('•')[0].trim()}</span>
+                        <span class="r6b-mobile-thumb-zoom">🔍 Magnify</span>
+                      </span>
+                    </button>
+                  `
+                )
+                .join('')}
+            </div>
+
             ${
               st.activeStep === 1
                 ? `
@@ -491,6 +559,64 @@ export class Room6HyphalModal {
           </div>
         </div>
       </main>
+
+      ${(() => {
+        const isSubStep1 = st.mobileSubStep === 1;
+        let nextDisabled = false;
+        let nextLabel = 'Next →';
+        if (!isSubStep1) {
+          if (st.activeStep === 1 && st.morphSolved) {
+            nextLabel = 'Step 2 →';
+          } else if (st.activeStep === 2 && st.diagSolved) {
+            nextLabel = !otherDone ? `Case ${otherIdx + 1} →` : 'Summary →';
+          } else {
+            nextDisabled = true;
+          }
+        }
+        const statusText = isSubStep1
+          ? '1 / 2 • SPECIMEN'
+          : st.activeStep === 1
+            ? '2 / 2 • FEATURES'
+            : '2 / 2 • DIAGNOSIS';
+        return `
+          <div class="r6b-mobile-pager" role="navigation" aria-label="Case sub-step navigation">
+            <button
+              type="button"
+              class="r6b-pager-btn r6b-pager-prev"
+              data-action="mobile-substep-prev"
+              ${isSubStep1 ? 'disabled' : ''}
+            >
+              ← Prev
+            </button>
+            <span class="r6b-pager-status">${statusText}</span>
+            <button
+              type="button"
+              class="r6b-pager-btn r6b-pager-next"
+              data-action="mobile-substep-next"
+              ${nextDisabled ? 'disabled' : ''}
+            >
+              ${nextLabel}
+            </button>
+          </div>
+        `;
+      })()}
+    `;
+  }
+
+  private renderSummaryCaseCards(): string {
+    return `
+      <div class="r6b-summary-cases-grid">
+        <div class="r6b-summary-case-card">
+          <div class="r6b-summary-case-badge">✓ CASE 1 • PULMONARY</div>
+          <div class="r6b-summary-case-title"><em>Aspergillus</em> spp.</div>
+          <p class="r6b-summary-case-note">Uniform septate hyphae (~45° forks) &amp; radiating conidial heads.</p>
+        </div>
+        <div class="r6b-summary-case-card">
+          <div class="r6b-summary-case-badge">✓ CASE 2 • ORAL MUCOSA</div>
+          <div class="r6b-summary-case-title"><em>Mucorales</em></div>
+          <p class="r6b-summary-case-note">Broad ribbon-like non-septate hyphae with ~90° right-angle branches.</p>
+        </div>
+      </div>
     `;
   }
 
@@ -511,6 +637,7 @@ export class Room6HyphalModal {
                 ? `<p class="r6a-th-text" lang="th">ยอดเยี่ยม! คุณผ่านครบทั้ง Station A (India Ink CSF Lab) และ Station B (Hyphal Morphology Cases: Aspergillosis &amp; Mucormycosis) และปลดล็อกรหัสตัวอักษรเรือหลบหนีประจำห้อง 6 แล้ว</p>`
                 : ''
             }
+            ${this.renderSummaryCaseCards()}
             <div class="r6b-reward-box">
               <div class="r6b-reward-label">ESCAPE BOAT LETTER CLUE AWARDED</div>
               <div class="r6b-reward-letter">F</div>
@@ -541,6 +668,7 @@ export class Room6HyphalModal {
               ? `<p class="r6a-th-text" lang="th">ยอดเยี่ยม! คุณวินิจฉัยครบทั้ง 2 เคสของ Station B แล้ว</p>`
               : ''
           }
+          ${this.renderSummaryCaseCards()}
           <div class="r6a-next-station-box">
             <span class="r6a-next-station-tag">NEXT STEP IN ROOM 6</span>
             <p class="r6a-next-station-text">
@@ -611,8 +739,12 @@ export class Room6HyphalModal {
       if (tabBtn) {
         const idx = Number(tabBtn.dataset.caseTab);
         if (!Number.isNaN(idx) && idx >= 0 && idx < ROOM6_HYPHAL_CASES.length) {
+          const isSwitchingToCase2 = idx === 1 && (this.showingComplete || this.activeCaseIndex !== 1);
           this.activeCaseIndex = idx;
           this.showingComplete = false;
+          this.mobileCaseOpen = isSwitchingToCase2 ? this.isMobileViewport() : false;
+          const nextCase = ROOM6_HYPHAL_CASES[idx];
+          this.progress[nextCase.id].mobileSubStep = 1;
           this.cb.onPlaySfx('chime', 1.02);
           this.render();
         }
@@ -639,8 +771,56 @@ export class Room6HyphalModal {
         } else if (action === 'toggle-sound') {
           this.isMuted = this.cb.onToggleMute();
           this.render();
+        } else if (action === 'toggle-mobile-case') {
+          this.mobileCaseOpen = !this.mobileCaseOpen;
+          this.cb.onPlaySfx('chime', 1.05);
+          this.render();
+        } else if (action === 'close-mobile-case') {
+          this.mobileCaseOpen = false;
+          const cs = ROOM6_HYPHAL_CASES[this.activeCaseIndex];
+          this.progress[cs.id].mobileSubStep = 1;
+          this.cb.onPlaySfx('chime', 1.08);
+          this.render();
+        } else if (action === 'mobile-substep-prev') {
+          const cs = ROOM6_HYPHAL_CASES[this.activeCaseIndex];
+          const st = this.progress[cs.id];
+          if (st.mobileSubStep === 2) {
+            st.mobileSubStep = 1;
+            this.cb.onPlaySfx('chime', 1.02);
+            this.render();
+          }
+        } else if (action === 'mobile-substep-next') {
+          const cs = ROOM6_HYPHAL_CASES[this.activeCaseIndex];
+          const st = this.progress[cs.id];
+          if (st.mobileSubStep === 1) {
+            st.mobileSubStep = 2;
+            this.cb.onPlaySfx('chime', 1.1);
+            this.render();
+          } else if (st.activeStep === 1 && st.morphSolved) {
+            st.activeStep = 2;
+            st.step1ReviewOpen = false;
+            this.cb.onPlaySfx('chime', 1.18);
+            this.render();
+          } else if (st.activeStep === 2 && st.diagSolved) {
+            const otherIdx = this.activeCaseIndex === 0 ? 1 : 0;
+            const otherCase = ROOM6_HYPHAL_CASES[otherIdx];
+            if (!this.progress[otherCase.id].diagSolved) {
+              this.activeCaseIndex = otherIdx;
+              this.progress[otherCase.id].mobileSubStep = 1;
+              this.showingComplete = false;
+              this.mobileCaseOpen = otherIdx === 1 ? this.isMobileViewport() : false;
+              this.cb.onPlaySfx('chime', 1.15);
+              this.render();
+            } else if (this.isCompleted()) {
+              this.showingComplete = true;
+              this.mobileCaseOpen = false;
+              this.cb.onPlaySfx('chime', 1.18);
+              this.render();
+            }
+          }
         } else if (action === 'show-summary') {
           this.showingComplete = true;
+          this.mobileCaseOpen = false;
           this.cb.onPlaySfx('chime', 1.18);
           this.render();
         } else if (action === 'toggle-morph-clue') {
@@ -658,6 +838,7 @@ export class Room6HyphalModal {
           const st = this.progress[cs.id];
           if (st.morphSolved) {
             st.activeStep = 2;
+            st.mobileSubStep = 2;
             st.step1ReviewOpen = false;
             this.cb.onPlaySfx('chime', 1.18);
             this.render();

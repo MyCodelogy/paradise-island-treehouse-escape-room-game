@@ -20,6 +20,7 @@ import {
 } from './Lab2MicroscopeRenderer';
 
 export type Lab2Step = 'prep_select' | 'bench_steps' | 'spot_fungi' | 'final_quiz' | 'solved';
+export type Lab2MobilePanel = 'case' | 'scope' | 'diagnose';
 
 export interface Room2LabCallbacks {
   onClose(): void;
@@ -46,6 +47,8 @@ export class Room2LabModal {
   private showThaiHints = false;
   private beginnerClueRevealed = false;
   private step: Lab2Step = 'prep_select';
+  private mobilePanel: Lab2MobilePanel = 'case';
+  private mobileCaseSubPage: 'vignette' | 'protocol' = 'vignette';
   private activeCase: Lab2CaseDefinition = pickRandomLab2Case('beginner');
 
   private selectedPrep: Lab2PrepMethod | null = null;
@@ -291,6 +294,8 @@ export class Room2LabModal {
     this.difficulty = diff;
     this.activeCase = pickNextLab2Case(diff, this.completedCaseIds[diff], excludeId);
     this.step = 'prep_select';
+    this.mobilePanel = 'case';
+    this.mobileCaseSubPage = 'vignette';
     this.lastSolveAwardedLetter = false;
     this.beginnerClueRevealed = false;
     this.selectedPrep = null;
@@ -340,6 +345,7 @@ export class Room2LabModal {
 
     this.selectedPrep = prep;
     this.step = 'bench_steps';
+    this.mobilePanel = 'scope';
     this.beginnerClueRevealed = false;
     this.cb.onPlaySfx('chime');
     if (prep === 'koh') {
@@ -465,6 +471,7 @@ export class Room2LabModal {
     if (this.step === 'bench_steps' && benchReady && this.isContrastOptimal()) {
       this.contrastAdjusted = true;
       this.step = 'spot_fungi';
+      this.mobilePanel = 'scope';
       this.beginnerClueRevealed = false;
       this.cb.onPlaySfx('chime', 1.08);
       this.setFeedback(
@@ -533,6 +540,7 @@ export class Room2LabModal {
 
       if (foundCount >= totalFungi) {
         this.step = 'final_quiz';
+        this.mobilePanel = 'diagnose';
         this.beginnerClueRevealed = false;
         this.setFeedback(
           'All fungal structures spotted! Now correlate the Patient Case Vignette with your microscopy findings.',
@@ -589,6 +597,7 @@ export class Room2LabModal {
     if (this.step !== 'final_quiz') return;
     if (option === this.activeCase.diagnosisOption) {
       this.step = 'solved';
+      this.mobilePanel = 'diagnose';
       this.beginnerClueRevealed = false;
       this.casesSolvedCount += 1;
       this.completedCaseIds[this.difficulty].add(this.activeCase.id);
@@ -682,12 +691,19 @@ export class Room2LabModal {
   private renderFeedbackOnly(): void {
     if (!this.container) return;
     const fb = this.container.querySelector('#lab2-feedback');
-    if (!fb) return;
-    fb.className = `lab2-feedback ${this.feedbackType}`;
-    fb.innerHTML = `
-      <div class="lab2-fb-en">${this.feedbackMsg}</div>
-      ${this.showThaiHints && this.feedbackTh ? `<div class="lab2-fb-th">${this.feedbackTh}</div>` : ''}
-    `;
+    if (fb) {
+      fb.className = `lab2-feedback ${this.feedbackType}`;
+      fb.innerHTML = `
+        <div class="lab2-fb-en">${this.feedbackMsg}</div>
+        ${this.showThaiHints && this.feedbackTh ? `<div class="lab2-fb-th">${this.feedbackTh}</div>` : ''}
+      `;
+    }
+    const mobileToast = this.container.querySelector('#lab2-mobile-toast');
+    if (mobileToast) {
+      const showToast = this.feedbackType === 'error' || this.feedbackType === 'warn';
+      mobileToast.className = `lab2-mobile-toast ${this.feedbackType}${showToast ? ' visible' : ''}`;
+      mobileToast.innerHTML = `<span class="lab2-mobile-toast-text">${this.feedbackMsg}</span>`;
+    }
   }
 
   private getCurrentStepNumber(): number {
@@ -695,6 +711,80 @@ export class Room2LabModal {
     if (this.step === 'bench_steps') return 2;
     if (this.step === 'spot_fungi') return 3;
     return 4;
+  }
+
+  private renderMobilePanelBar(foundCount: number, totalFungi: number): string {
+    const isCase = this.mobilePanel === 'case';
+    const isScope = this.mobilePanel === 'scope';
+    const isDiagnose = this.mobilePanel === 'diagnose';
+    const isQuizOrSolved = this.step === 'final_quiz' || this.step === 'solved';
+
+    let rightControls = '';
+    if (isCase) {
+      if (this.step === 'prep_select') {
+        rightControls = `<span class="lab2-mobile-stage-badge">STEP 1 • CASE &amp; PREP</span>`;
+      } else {
+        rightControls = `<span class="lab2-mobile-stage-badge">${this.mobileCaseSubPage === 'vignette' ? 'PAGE 1/2 • CASE' : 'PAGE 2/2 • PROTOCOL'}</span>`;
+      }
+    } else if (isScope) {
+      if (this.step === 'prep_select') {
+        rightControls = `<button type="button" class="lab2-mobile-nav-btn primary" data-mobile-nav="case">← Select Prep</button>`;
+      } else if (isQuizOrSolved) {
+        rightControls = `<button type="button" class="lab2-mobile-nav-btn primary" data-mobile-nav="diagnose">${this.step === 'solved' ? 'Results →' : 'Diagnose →'}</button>`;
+      } else if (this.step === 'spot_fungi') {
+        rightControls = `<span class="lab2-mobile-stage-badge optimal">SPOT ${foundCount}/${totalFungi}</span>`;
+      } else {
+        rightControls = `<span class="lab2-mobile-stage-badge">${this.selectedPrep === 'koh' ? '10% KOH BENCH' : '0.9% SALINE BENCH'}</span>`;
+      }
+    } else if (isDiagnose) {
+      rightControls = `<button type="button" class="lab2-mobile-nav-btn secondary" data-mobile-nav="scope">← Scope</button>`;
+    }
+
+    return `
+      <div class="lab2-mobile-bar" role="navigation" aria-label="Lab 2 Mobile Panels">
+        <button
+          type="button"
+          class="lab2-mobile-case-pill ${isCase ? 'active' : ''}"
+          id="lab2-mobile-case-btn"
+          aria-pressed="${isCase ? 'true' : 'false'}"
+        >Case / Info</button>
+        <div class="lab2-mobile-bar-right">${rightControls}</div>
+      </div>
+    `;
+  }
+
+  private renderMobileCasePanelFooter(): string {
+    if (this.step === 'prep_select') return '';
+    const isKoh = this.selectedPrep === 'koh';
+    const isQuizOrSolved = this.step === 'final_quiz' || this.step === 'solved';
+    const summaryHtml =
+      this.step !== 'bench_steps'
+        ? `
+        <div class="lab2-card lab2-mobile-protocol-summary">
+          <h3 class="lab2-card-title">3-STEP BENCH SUMMARY (${isKoh ? '10% KOH' : '0.9% SALINE'})</h3>
+          <ol class="lab2-protocol-list">
+            <li class="done">Apply ${isKoh ? '10% KOH drop' : '0.9% Normal Saline drop'}.</li>
+            <li class="done">${isKoh ? 'Warm gently in 50–70°C zone to clear keratin.' : 'Place glass coverslip gently (no heat).'}</li>
+            <li class="${isQuizOrSolved ? 'done' : 'current'}">Tune contrast &amp; spot all true fungal structures.</li>
+          </ol>
+        </div>
+        `
+        : '';
+
+    const ctaButtons =
+      this.mobileCaseSubPage === 'vignette'
+        ? `<button type="button" class="lab2-mobile-cta-btn primary" data-mobile-case-page="protocol">Next: Bench Protocol →</button>`
+        : `
+          <button type="button" class="lab2-mobile-cta-btn secondary" data-mobile-case-page="vignette">← Prev: Case</button>
+          <button type="button" class="lab2-mobile-cta-btn primary" data-mobile-nav="${isQuizOrSolved ? 'diagnose' : 'scope'}">${isQuizOrSolved ? (this.step === 'solved' ? 'Results →' : 'Diagnose →') : 'Prep &amp; Scope →'}</button>
+        `;
+
+    return `
+      ${summaryHtml}
+      <div class="lab2-mobile-panel-cta">
+        ${ctaButtons}
+      </div>
+    `;
   }
 
   private rerender(): void {
@@ -712,8 +802,10 @@ export class Room2LabModal {
     const modeCompleted = this.getModeCompletedCount();
     const modeTotal = this.getModeTotalCases();
     const hasDock = this.step === 'bench_steps' || this.step === 'spot_fungi';
+    const showToast = this.feedbackType === 'error' || this.feedbackType === 'warn';
+
     this.container.innerHTML = `
-      <div class="lab2-panel ${hasDock ? 'has-dock' : ''}">
+      <div class="lab2-panel ${hasDock ? 'has-dock' : ''}" data-mobile-panel="${this.mobilePanel}" data-mobile-case-page="${this.mobileCaseSubPage}" data-step="${this.step}">
         <div class="lab2-header">
           <div class="lab2-hud-left">
             <span class="lab2-room-pill">LAB 2</span>
@@ -745,11 +837,16 @@ export class Room2LabModal {
           <span class="lab2-step-chip ${stepNum >= 4 ? 'active' : ''} ${this.step === 'solved' ? 'done' : ''}">4. DIAGNOSIS</span>
         </div>
 
+        ${this.renderMobilePanelBar(foundCount, totalFungi)}
+
         <div class="lab2-stage">
           <div class="lab2-ocular-stage">
             <div class="lab2-ocular-banner ${banner.tone}" id="lab2-ocular-banner">${banner.text}</div>
             <div class="lab2-canvas-frame">
               <canvas id="lab2-microscope-canvas" width="720" height="720"></canvas>
+            </div>
+            <div class="lab2-mobile-toast ${this.feedbackType}${showToast ? ' visible' : ''}" id="lab2-mobile-toast" aria-live="polite">
+              <span class="lab2-mobile-toast-text">${this.feedbackMsg}</span>
             </div>
             <div class="lab2-ocular-footer">
               <span class="lab2-mount-pill">${this.selectedPrep === 'koh' ? '10% KOH MOUNT' : this.selectedPrep === 'fresh' ? '0.9% SALINE WET MOUNT' : 'UNPREPARED SLIDE'}</span>
@@ -781,6 +878,7 @@ export class Room2LabModal {
             </div>
 
             ${this.renderSideStepCard(benchReady, foundCount, totalFungi)}
+            ${this.renderMobileCasePanelFooter()}
           </div>
         </div>
 
@@ -994,7 +1092,7 @@ export class Room2LabModal {
         <div class="lab2-dock ${isKoh ? 'koh-dock' : 'fresh-dock'}">
           <button type="button" class="lab2-dock-btn ${this.reagentApplied ? 'done' : 'ready'}" id="lab2-btn-drop" ${this.reagentApplied ? 'disabled' : ''}>
             <span class="lab2-dock-btn-title">${this.reagentApplied ? (isKoh ? 'KOH APPLIED' : 'SALINE APPLIED') : (isKoh ? '1. APPLY KOH DROP' : '1. APPLY SALINE')}</span>
-            <span class="lab2-dock-btn-sub">${this.reagentApplied ? 'Done ✓' : 'Press [1] or Tap'}</span>
+            <span class="lab2-dock-btn-sub">${this.reagentApplied ? 'Done ✓' : '<span class="desktop-only-text">Press [1] or Tap</span><span class="touch-only-text">Tap to Drop</span>'}</span>
           </button>
 
           ${
@@ -1002,7 +1100,7 @@ export class Room2LabModal {
               ? `
             <button type="button" class="lab2-dock-btn warm ${this.warmProgress >= 1 ? 'done' : this.reagentApplied ? 'ready' : ''}" id="lab2-btn-warm" ${!this.reagentApplied || this.warmProgress >= 1 ? 'disabled' : ''}>
               <span class="lab2-dock-btn-title">${this.warmProgress >= 1 ? 'SLIDE CLEARED!' : '2. WARM SLIDE'}</span>
-              <span class="lab2-dock-btn-sub">${this.warmProgress >= 1 ? 'Keratin 100% Clear' : 'Hold [SPACE] / [2]'}</span>
+              <span class="lab2-dock-btn-sub">${this.warmProgress >= 1 ? 'Keratin 100% Clear' : '<span class="desktop-only-text">Hold [SPACE] / [2]</span><span class="touch-only-text">Hold to 50–70°C</span>'}</span>
             </button>
 
             <div class="lab2-dock-widget lab2-thermo-widget ${!this.reagentApplied ? 'locked' : this.warmProgress >= 1 ? 'done' : ''}">
@@ -1031,14 +1129,14 @@ export class Room2LabModal {
               : `
             <button type="button" class="lab2-dock-btn warm ${this.coverslipPlaced ? 'done' : this.reagentApplied ? 'ready' : ''}" id="lab2-btn-coverslip" ${!this.reagentApplied || this.coverslipPlaced ? 'disabled' : ''}>
               <span class="lab2-dock-btn-title">${this.coverslipPlaced ? 'COVERSLIP PLACED' : '2. PLACE COVERSLIP'}</span>
-              <span class="lab2-dock-btn-sub">${this.coverslipPlaced ? 'No Bubbles ✓' : 'Press [2] • No Heat'}</span>
+              <span class="lab2-dock-btn-sub">${this.coverslipPlaced ? 'No Bubbles ✓' : '<span class="desktop-only-text">Press [2] • No Heat</span><span class="touch-only-text">Tap • No Heat</span>'}</span>
             </button>
             `
           }
 
           <div class="lab2-dock-widget lab2-contrast-widget ${benchReady ? 'ready' : 'locked'}">
             <div class="lab2-dock-top">
-              <label class="lab2-dock-label" for="lab2-contrast-slider">CONTRAST (←/→)</label>
+              <label class="lab2-dock-label" for="lab2-contrast-slider">CONTRAST <span class="desktop-only-text">(←/→)</span></label>
               <strong class="lab2-dock-val ${this.isContrastOptimal() ? 'optimal' : ''}" id="lab2-contrast-val">${this.formatContrastLabel(this.contrast)}</strong>
             </div>
             <div class="lab2-slider-wrap">
@@ -1064,9 +1162,29 @@ export class Room2LabModal {
             <span class="lab2-dock-label">TARGETS SPOTTED</span>
             <strong>${foundCount} / ${totalFungi} FUNGAL STRUCTURES</strong>
           </div>
+          <div class="lab2-mobile-spot-bar">
+            <div class="lab2-mobile-spot-row">
+              <span class="lab2-mobile-spot-prompt">Tap all <strong>${totalFungi} fungi</strong> in scope (${foundCount}/${totalFungi})</span>
+              ${
+                this.difficulty === 'beginner'
+                  ? `<button type="button" class="lab2-mobile-clue-pill" data-clue-toggle="1">${this.beginnerClueRevealed ? 'Hide Clue' : '? Clue'}</button>`
+                  : `<span class="lab2-mobile-expert-tag">EXPERT (-15)</span>`
+              }
+            </div>
+            ${
+              this.difficulty === 'beginner' && this.beginnerClueRevealed
+                ? `<div class="lab2-mobile-clue-text"><strong>Clue:</strong> ${this.activeCase.morphologyHintEn}</div>`
+                : ''
+            }
+            ${
+              this.showThaiHints
+                ? `<div class="lab2-mobile-clue-th">${this.activeCase.morphologyHintTh}</div>`
+                : ''
+            }
+          </div>
           <div class="lab2-dock-widget lab2-contrast-widget ready">
             <div class="lab2-dock-top">
-              <label class="lab2-dock-label" for="lab2-contrast-slider">FINE-TUNE CONTRAST (←/→)</label>
+              <label class="lab2-dock-label" for="lab2-contrast-slider">FINE-TUNE CONTRAST <span class="desktop-only-text">(←/→)</span></label>
               <strong class="lab2-dock-val ${this.isContrastOptimal() ? 'optimal' : ''}" id="lab2-contrast-val">${this.formatContrastLabel(this.contrast)}</strong>
             </div>
             <div class="lab2-slider-wrap">
@@ -1083,6 +1201,46 @@ export class Room2LabModal {
 
   private bindModalListeners(): void {
     if (!this.container) return;
+
+    this.container.querySelector('#lab2-mobile-case-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setWarmingHeld(false);
+      if (this.mobilePanel === 'case') {
+        this.mobilePanel =
+          this.step === 'final_quiz' || this.step === 'solved' ? 'diagnose' : 'scope';
+      } else {
+        this.mobilePanel = 'case';
+        this.mobileCaseSubPage = 'vignette';
+      }
+      this.cb.onPlaySfx('lens');
+      this.rerender();
+    });
+
+    this.container.querySelectorAll('[data-mobile-case-page]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const page = (btn as HTMLElement).dataset.mobileCasePage;
+        if (page === 'vignette' || page === 'protocol') {
+          this.setWarmingHeld(false);
+          this.mobileCaseSubPage = page;
+          this.cb.onPlaySfx('lens');
+          this.rerender();
+        }
+      });
+    });
+
+    this.container.querySelectorAll('[data-mobile-nav]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = (btn as HTMLElement).dataset.mobileNav as Lab2MobilePanel | undefined;
+        if (target === 'case' || target === 'scope' || target === 'diagnose') {
+          this.setWarmingHeld(false);
+          this.mobilePanel = target;
+          this.cb.onPlaySfx('lens');
+          this.rerender();
+        }
+      });
+    });
 
     this.container.querySelectorAll('.lab2-mode-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -1103,12 +1261,14 @@ export class Room2LabModal {
       this.rerender();
     });
 
-    this.container.querySelector('#lab2-clue-toggle')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (this.difficulty !== 'beginner') return;
-      this.beginnerClueRevealed = !this.beginnerClueRevealed;
-      this.cb.onPlaySfx('lens');
-      this.rerender();
+    this.container.querySelectorAll('#lab2-clue-toggle, [data-clue-toggle="1"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this.difficulty !== 'beginner') return;
+        this.beginnerClueRevealed = !this.beginnerClueRevealed;
+        this.cb.onPlaySfx('lens');
+        this.rerender();
+      });
     });
 
     const muteBtn = this.container.querySelector('#lab2-mute-btn');
@@ -1204,6 +1364,8 @@ export class Room2LabModal {
       showThaiHints: this.showThaiHints,
       beginnerClueRevealed: this.beginnerClueRevealed,
       step: this.step,
+      mobilePanel: this.mobilePanel,
+      mobileCaseSubPage: this.mobileCaseSubPage,
       caseId: this.activeCase.id,
       requiredPrep: this.activeCase.requiredPrep,
       selectedPrep: this.selectedPrep,

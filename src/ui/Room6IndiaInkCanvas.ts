@@ -43,6 +43,8 @@ export class Room6IndiaInkCanvas {
   private distractors: SlideDistractorCell[] = [];
   private carbonSpecks: Array<{ nx: number; ny: number; r: number; a: number }> = [];
   private hoverNorm: { x: number; y: number } | null = null;
+  private focusLevel = 1.0; // 0.6..1.0 (1.0 = sharpest focus)
+  private contrastLevel = 1.0; // 0.75..1.25 (1.0 = default ink contrast)
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -50,6 +52,11 @@ export class Room6IndiaInkCanvas {
     if (!ctx) throw new Error('2D context unavailable');
     this.ctx = ctx;
     this.initSlideEntities();
+  }
+
+  public setOptics(focusPct: number, contrastPct: number): void {
+    this.focusLevel = Math.max(0.6, Math.min(1.0, focusPct / 100));
+    this.contrastLevel = Math.max(0.75, Math.min(1.25, contrastPct / 100));
   }
 
   private initSlideEntities(): void {
@@ -342,8 +349,9 @@ export class Room6IndiaInkCanvas {
 
     // Animated India ink glass dropper hovering above the CSF droplet
     const bob = this.inkApplied ? 0 : Math.sin(this.time * 3.0) * 5;
-    const dropperTipY = slideY - slideH * 0.5 - 14 + bob;
+    const dropperTipY = slideY - slideH * 0.5 - 12 + bob;
     const dropperX = dropX;
+    const dropperScale = Math.min(1, Math.max(0.62, (dropperTipY - 10) / 96));
 
     // Falling dark ink droplet mid-air during early spread
     if (this.inkApplied && this.inkSpread < 0.35) {
@@ -360,10 +368,10 @@ export class Room6IndiaInkCanvas {
     ctx.strokeStyle = '#537ea8';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(dropperX - 10, dropperTipY - 56);
-    ctx.lineTo(dropperX + 10, dropperTipY - 56);
-    ctx.lineTo(dropperX + 3, dropperTipY);
-    ctx.lineTo(dropperX - 3, dropperTipY);
+    ctx.moveTo(dropperX - 10 * dropperScale, dropperTipY - 56 * dropperScale);
+    ctx.lineTo(dropperX + 10 * dropperScale, dropperTipY - 56 * dropperScale);
+    ctx.lineTo(dropperX + 3 * dropperScale, dropperTipY);
+    ctx.lineTo(dropperX - 3 * dropperScale, dropperTipY);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -371,10 +379,10 @@ export class Room6IndiaInkCanvas {
     // Dark carbon ink inside dropper pipette
     ctx.fillStyle = '#1b162e';
     ctx.beginPath();
-    ctx.moveTo(dropperX - 7, dropperTipY - 34);
-    ctx.lineTo(dropperX + 7, dropperTipY - 34);
-    ctx.lineTo(dropperX + 2.2, dropperTipY - 2);
-    ctx.lineTo(dropperX - 2.2, dropperTipY - 2);
+    ctx.moveTo(dropperX - 7 * dropperScale, dropperTipY - 34 * dropperScale);
+    ctx.lineTo(dropperX + 7 * dropperScale, dropperTipY - 34 * dropperScale);
+    ctx.lineTo(dropperX + 2.2 * dropperScale, dropperTipY - 2);
+    ctx.lineTo(dropperX - 2.2 * dropperScale, dropperTipY - 2);
     ctx.closePath();
     ctx.fill();
 
@@ -383,20 +391,26 @@ export class Room6IndiaInkCanvas {
     ctx.strokeStyle = '#c86079';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(dropperX - 15, dropperTipY - 94, 30, 40, [14, 14, 6, 6]);
+    ctx.roundRect(
+      dropperX - 15 * dropperScale,
+      dropperTipY - 94 * dropperScale,
+      30 * dropperScale,
+      40 * dropperScale,
+      [14 * dropperScale, 14 * dropperScale, 6 * dropperScale, 6 * dropperScale]
+    );
     ctx.fill();
     ctx.stroke();
 
     // Status caption at bottom of prep canvas
     ctx.fillStyle = '#3a2f56';
-    ctx.font = '700 13px "Varela Round", sans-serif';
+    ctx.font = `700 ${w < 360 ? 11.5 : 13}px "Varela Round", sans-serif`;
     ctx.textAlign = 'center';
     ctx.fillText(
       this.inkApplied
-        ? 'India ink carbon particles spread — bright clear halos revealed!'
-        : 'CSF sample ready on glass slide — apply India ink drop',
+        ? 'India ink spread — bright clear halos revealed!'
+        : 'CSF sample ready on slide — apply India ink drop',
       cx,
-      h - 20
+      h - 14
     );
   }
 
@@ -415,10 +429,10 @@ export class Room6IndiaInkCanvas {
 
     // Outer pastel turquoise & plum optical rim
     ctx.beginPath();
-    ctx.arc(cx, cy, radius + 12, 0, Math.PI * 2);
+    ctx.arc(cx, cy, radius + 10, 0, Math.PI * 2);
     ctx.fillStyle = '#261e3d';
     ctx.fill();
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4.5;
     ctx.strokeStyle = '#79dcd8';
     ctx.stroke();
 
@@ -427,6 +441,13 @@ export class Room6IndiaInkCanvas {
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.clip();
+
+    // Apply subtle optical focus & contrast adjustment when tuned by the user
+    const blurPx = Math.max(0, (1 - this.focusLevel) * 4.5);
+    const hasFilter = blurPx > 0.08 || Math.abs(this.contrastLevel - 1.0) > 0.02;
+    if (hasFilter && 'filter' in ctx) {
+      ctx.filter = `blur(${blurPx.toFixed(2)}px) contrast(${Math.round(this.contrastLevel * 100)}%)`;
+    }
 
     // Dark India ink carbon-particle background
     const fieldGrad = ctx.createRadialGradient(cx, cy, radius * 0.08, cx, cy, radius);

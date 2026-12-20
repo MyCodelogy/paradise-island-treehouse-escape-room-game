@@ -735,7 +735,7 @@ function getLayerLabelCopy(layerId: (typeof SKIN_LAYERS)[number]['id']): LayerLa
   }
 }
 
-/** High-DPI crisp dark navy backing plates + sharp, larger sans-serif text snugly fitted to each skin layer label */
+/** High-DPI crisp dark navy backing plates + compact sans-serif caption labels aligned to each skin layer band */
 function drawLeftLayerLabelsHiDpi(
   ctx: CanvasRenderingContext2D,
   canvasW: number,
@@ -746,21 +746,23 @@ function drawLeftLayerLabelsHiDpi(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
-  const padLeft = Math.round(10 * dpr);
-  const padRight = Math.round(12 * dpr);
-  const boxX = Math.round(10 * dpr);
-  const accentW = Math.max(4, Math.round(4.5 * dpr));
-  const radius = Math.round(7 * dpr);
-  const maxBoxW = Math.round(canvasW * 0.44);
-
-  // Compute crisp, generous font sizes scaled to canvas height & DPR
+  const cssW = canvasW / Math.max(1, dpr);
   const cssH = canvasH / Math.max(1, dpr);
-  const baseTitleCss = Math.max(13, Math.min(16.5, cssH * 0.0255));
-  const baseSubCss = Math.max(11.5, Math.min(14.5, cssH * 0.0215));
-  const titleFontPx = Math.round(baseTitleCss * dpr);
-  const subFontPx = Math.round(baseSubCss * dpr);
-  const titleFont = `700 ${titleFontPx}px "Varela Round", system-ui, -apple-system, sans-serif`;
-  const subFont = `600 ${subFontPx}px "Varela Round", system-ui, -apple-system, sans-serif`;
+  const isNarrowMobile = cssW < 520;
+
+  const padLeft = Math.round((isNarrowMobile ? 4.5 : 7) * dpr);
+  const padRight = Math.round((isNarrowMobile ? 5.5 : 8) * dpr);
+  const boxX = Math.round((isNarrowMobile ? 4.5 : 8) * dpr);
+  const accentW = Math.max(2, Math.round((isNarrowMobile ? 2.5 : 3.5) * dpr));
+  const radius = Math.round((isNarrowMobile ? 4 : 5) * dpr);
+  const maxBoxW = Math.round(canvasW * (isNarrowMobile ? 0.44 : 0.34));
+
+  // Compact sans-serif body/caption sizing scaled smoothly to canvas CSS height & DPR
+  const baseTitleCss = Math.max(7.2, Math.min(11.8, cssH * 0.02 + 3.4));
+  const baseSubCss = Math.max(6.2, Math.min(9.8, cssH * 0.0165 + 2.8));
+  const padVCss = isNarrowMobile ? 6.5 : 9;
+  const desiredH = Math.round((baseTitleCss + baseSubCss + padVCss) * dpr);
+  const minBandMargin = Math.round((isNarrowMobile ? 3 : 6) * dpr);
 
   for (const layer of SKIN_LAYERS) {
     const y0 = Math.round(layer.y0 * canvasH);
@@ -768,9 +770,15 @@ function drawLeftLayerLabelsHiDpi(
     const bandH = y1 - y0;
     const cy = Math.round((y0 + y1) * 0.5);
 
-    const desiredH = Math.round((baseTitleCss + baseSubCss + 20) * dpr);
-    const boxH = Math.min(bandH - Math.round(8 * dpr), Math.max(Math.round(42 * dpr), desiredH));
+    const maxFitH = Math.max(Math.round(14 * dpr), bandH - minBandMargin);
+    const boxH = Math.min(maxFitH, desiredH);
     const boxY = Math.round(cy - boxH * 0.5);
+    const fitScale = boxH < desiredH ? Math.max(0.72, boxH / Math.max(1, desiredH)) : 1;
+
+    const titleFontPx = Math.max(8, Math.round(baseTitleCss * dpr * fitScale));
+    const subFontPx = Math.max(7, Math.round(baseSubCss * dpr * fitScale));
+    const titleFont = `700 ${titleFontPx}px "Varela Round", system-ui, -apple-system, sans-serif`;
+    const subFont = `600 ${subFontPx}px "Varela Round", system-ui, -apple-system, sans-serif`;
 
     const copy = getLayerLabelCopy(layer.id);
 
@@ -785,10 +793,10 @@ function drawLeftLayerLabelsHiDpi(
     // Crisp dark navy high-contrast backing plate
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, radius);
-    ctx.fillStyle = 'rgba(7, 16, 38, 0.94)';
+    ctx.fillStyle = 'rgba(7, 16, 38, 0.92)';
     ctx.fill();
-    ctx.lineWidth = Math.max(1.5, 1.5 * dpr);
-    ctx.strokeStyle = layer.id === 'basement' ? '#38bdf8' : 'rgba(56, 189, 248, 0.65)';
+    ctx.lineWidth = Math.max(1, 1.25 * dpr);
+    ctx.strokeStyle = layer.id === 'basement' ? '#38bdf8' : 'rgba(56, 189, 248, 0.6)';
     ctx.stroke();
 
     // Glowing cyan left accent bar

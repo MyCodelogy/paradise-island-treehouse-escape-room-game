@@ -40,12 +40,14 @@ const IMMUNE_CELLS_COST = 35;
 export class DermalTugOfWarModal {
   private cb: DermalModalCallbacks;
   private container: HTMLElement | null = null;
+  private canvasViewportEl: HTMLElement | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
   private cachedRect: DOMRect | null = null;
   private cachedDpr = 1;
   private canvasMetricsDirty = true;
   private boundResizeHandler: (() => void) | null = null;
+  private canvasResizeObserver: ResizeObserver | null = null;
 
   private screen: DermalScreen = 'intro';
   private showThai = false;
@@ -149,10 +151,15 @@ export class DermalTugOfWarModal {
       window.removeEventListener('resize', this.boundResizeHandler);
       this.boundResizeHandler = null;
     }
+    if (this.canvasResizeObserver) {
+      this.canvasResizeObserver.disconnect();
+      this.canvasResizeObserver = null;
+    }
     if (this.container) {
       this.container.remove();
       this.container = null;
     }
+    this.canvasViewportEl = null;
     this.canvas = null;
     this.ctx = null;
     this.cachedRect = null;
@@ -276,22 +283,43 @@ export class DermalTugOfWarModal {
     if (!this.canvasMetricsDirty && this.cachedRect && this.cachedRect.width > 0 && this.cachedRect.height > 0) {
       return this.cachedDpr;
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = this.canvas.getBoundingClientRect();
-    const cssW = rect.width || this.canvas.clientWidth || LOGICAL_W;
-    const cssH = rect.height || this.canvas.clientHeight || LOGICAL_H;
-    const targetW = Math.max(LOGICAL_W, Math.round(cssW * dpr));
-    const targetH = Math.max(LOGICAL_H, Math.round(cssH * dpr));
+    const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const viewportEl = this.canvasViewportEl ?? this.canvas.parentElement;
+    const availW = viewportEl?.clientWidth || this.canvas.clientWidth || LOGICAL_W;
+    const availH = viewportEl?.clientHeight || this.canvas.clientHeight || LOGICAL_H;
+
+    // Fit largest exact LOGICAL_W:LOGICAL_H rectangle inside the dark navy viewport frame (no stretching)
+    const nativeAspect = LOGICAL_W / LOGICAL_H;
+    let cssW = availW;
+    let cssH = cssW / nativeAspect;
+    if (cssH > availH) {
+      cssH = availH;
+      cssW = cssH * nativeAspect;
+    }
+    cssW = Math.max(1, Math.floor(cssW));
+    cssH = Math.max(1, Math.floor(cssH));
+
+    const nextStyleW = `${cssW}px`;
+    const nextStyleH = `${cssH}px`;
+    if (this.canvas.style.width !== nextStyleW) this.canvas.style.width = nextStyleW;
+    if (this.canvas.style.height !== nextStyleH) this.canvas.style.height = nextStyleH;
+
+    const isNarrowMobile = cssW < 520;
+    const effectiveDpr = isNarrowMobile ? Math.max(rawDpr, 2) : rawDpr;
+    const targetW = Math.max(1, Math.round(cssW * effectiveDpr));
+    const targetH = Math.max(1, Math.round(cssH * effectiveDpr));
     if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
       this.canvas.width = targetW;
       this.canvas.height = targetH;
     }
-    this.cachedDpr = dpr;
-    if (rect.width > 0 && rect.height > 0) {
+
+    this.cachedDpr = effectiveDpr;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && availW > 0 && availH > 0) {
       this.cachedRect = rect;
       this.canvasMetricsDirty = false;
     }
-    return dpr;
+    return effectiveDpr;
   }
 
   public stepSim(dt: number): void {
@@ -915,6 +943,7 @@ export class DermalTugOfWarModal {
       this.factTickerEl &&
       (this.lastHud.factVisible !== factVisible || (factVisible && this.lastHud.factText !== this.scannedFactText))
     ) {
+      const visibilityChanged = this.lastHud.factVisible !== factVisible;
       this.lastHud.factVisible = factVisible;
       this.lastHud.factText = this.scannedFactText;
       if (factVisible) {
@@ -922,6 +951,10 @@ export class DermalTugOfWarModal {
         this.factTickerEl.textContent = `Bio-Card Scan: ${this.scannedFactText}`;
       } else {
         this.factTickerEl.style.display = 'none';
+      }
+      if (visibilityChanged) {
+        this.canvasMetricsDirty = true;
+        this.cachedRect = null;
       }
     }
   }
@@ -943,6 +976,10 @@ export class DermalTugOfWarModal {
 
   private rerender(): void {
     if (!this.container) return;
+    if (this.canvasResizeObserver) {
+      this.canvasResizeObserver.disconnect();
+      this.canvasResizeObserver = null;
+    }
     this.hudWaveEl = null;
     this.hudTimerEl = null;
     this.hudTugFillEl = null;
@@ -954,6 +991,7 @@ export class DermalTugOfWarModal {
     this.btnSebumEl = null;
     this.btnImmuneEl = null;
     this.factTickerEl = null;
+    this.canvasViewportEl = null;
     this.canvas = null;
     this.ctx = null;
     this.cachedRect = null;
@@ -1009,7 +1047,9 @@ export class DermalTugOfWarModal {
         </header>
 
         <div class="dermal-stage-area">
-          <canvas id="dermal-canvas" class="${hideNativeCursor ? 'playing-cursor' : ''}" width="${LOGICAL_W}" height="${LOGICAL_H}"></canvas>
+          <div class="dermal-canvas-viewport" id="dermal-canvas-viewport">
+            <canvas id="dermal-canvas" class="${hideNativeCursor ? 'playing-cursor' : ''}" width="${LOGICAL_W}" height="${LOGICAL_H}"></canvas>
+          </div>
           <div class="dermal-fact-ticker" id="dermal-fact-ticker" style="display:none"></div>
 
           ${this.screen === 'playing' && !this.guideOpen ? this.renderTouchControlsHtml() : ''}
@@ -1021,6 +1061,7 @@ export class DermalTugOfWarModal {
       </div>
     `;
 
+    this.canvasViewportEl = this.container.querySelector('#dermal-canvas-viewport');
     this.canvas = this.container.querySelector('#dermal-canvas');
     this.ctx = this.canvas?.getContext('2d') || null;
     this.hudWaveEl = this.container.querySelector('#dermal-hud-wave');
@@ -1034,6 +1075,16 @@ export class DermalTugOfWarModal {
     this.btnSebumEl = this.container.querySelector('#dermal-btn-sebum');
     this.btnImmuneEl = this.container.querySelector('#dermal-btn-immune');
     this.factTickerEl = this.container.querySelector('#dermal-fact-ticker');
+
+    if (typeof ResizeObserver !== 'undefined' && this.canvasViewportEl) {
+      this.canvasResizeObserver = new ResizeObserver(() => {
+        this.canvasMetricsDirty = true;
+        this.cachedRect = null;
+        this.syncCanvasHiDpi();
+      });
+      this.canvasResizeObserver.observe(this.canvasViewportEl);
+    }
+    this.syncCanvasHiDpi();
 
     this.bindModalEvents();
   }

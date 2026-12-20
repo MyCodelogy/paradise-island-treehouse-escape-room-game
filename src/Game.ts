@@ -1609,11 +1609,25 @@ export class MycoralGame {
       this.touchJumpHeld = false;
       this.lookPointerId = null;
     }
+    const hadDeck = document.body.classList.contains('portrait-deck-active');
+    document.body.classList.toggle('portrait-deck-active', active);
+    if (hadDeck !== active) {
+      this.handleResize();
+      requestAnimationFrame(() => this.handleResize());
+    }
     setTouchControls(null);
   }
 
   private bindEvents(): void {
     window.addEventListener('resize', () => this.handleResize());
+    window.addEventListener('orientationchange', () => {
+      this.handleResize();
+      setTimeout(() => this.handleResize(), 120);
+    });
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      const ro = new ResizeObserver(() => this.handleResize());
+      ro.observe(this.canvas.parentElement);
+    }
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.contextLost = true;
@@ -1979,8 +1993,10 @@ export class MycoralGame {
   private handleResize(): void {
     if (this.disposed || this.contextLost) return;
     const parent = this.canvas.parentElement;
-    const w = Math.max(320, parent?.clientWidth || window.innerWidth);
-    const h = Math.max(240, parent?.clientHeight || window.innerHeight);
+    const rawW = parent?.clientWidth || window.innerWidth;
+    const rawH = parent?.clientHeight || window.innerHeight;
+    const w = Math.max(160, Math.round(rawW));
+    const h = Math.max(90, Math.round(rawH));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);

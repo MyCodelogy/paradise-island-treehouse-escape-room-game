@@ -67,6 +67,7 @@ export class OverlayUI {
   private hudLensBtn: HTMLElement | null = null;
   private hudMuteBtn: HTMLElement | null = null;
   private touchInteractBtn: HTMLElement | null = null;
+  private touchLensBtn: HTMLElement | null = null;
   private hudBalloonLaunchEl: HTMLElement | null = null;
   private hudPromptEl: HTMLElement | null = null;
   private hudCompassEl: HTMLElement | null = null;
@@ -247,7 +248,10 @@ export class OverlayUI {
             state.collectedLetters.length > 0
               ? state.collectedLetters.map((l) => `[${l}]`).join(' ')
               : 'None';
-          this.hudSporeEl.textContent = `Collected Letters: ${badges} (${state.collectedLetters.length}/6)`;
+          const isNarrowMobile = window.innerWidth <= 767;
+          this.hudSporeEl.textContent = isNarrowMobile
+            ? `FUNGUS: ${badges} (${state.collectedLetters.length}/6)`
+            : `Collected Letters: ${badges} (${state.collectedLetters.length}/6)`;
           this.hudSporeEl.classList.toggle('done', state.collectedLetters.length > 0);
         } else {
           this.hudSporeEl.textContent = `Spores ${state.sporesFound}/${state.sporesRequired}`;
@@ -293,6 +297,9 @@ export class OverlayUI {
 
       if (this.hudLensBtn) {
         this.hudLensBtn.classList.toggle('active', state.lensActive);
+      }
+      if (this.touchLensBtn) {
+        this.touchLensBtn.classList.toggle('active', state.lensActive);
       }
       if (this.hudMuteBtn) {
         this.hudMuteBtn.textContent = isMuted ? 'Sound Off' : 'Sound On';
@@ -409,6 +416,7 @@ export class OverlayUI {
     this.hudLensBtn = null;
     this.hudMuteBtn = null;
     this.touchInteractBtn = null;
+    this.touchLensBtn = null;
     this.hudBalloonLaunchEl = null;
     this.hudPromptEl = null;
     this.hudCompassEl = null;
@@ -554,7 +562,8 @@ export class OverlayUI {
       e.stopPropagation();
       this.cb.onToggleJournal();
     });
-    const muteBtn = top.querySelector('#btn-mute');
+    const muteBtn = top.querySelector('#btn-mute') as HTMLElement | null;
+    this.hudMuteBtn = muteBtn;
     muteBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       const m = this.cb.onToggleMute();
@@ -592,14 +601,17 @@ export class OverlayUI {
       touchControls.className = 'touch-controls';
       touchControls.id = 'touch-controls';
       touchControls.innerHTML = `
-        <div class="touch-joystick" id="touch-joystick" aria-label="Move Joystick">
-          <div class="touch-joystick-ring">
-            <span class="joy-tick joy-n"></span>
-            <span class="joy-tick joy-s"></span>
-            <span class="joy-tick joy-e"></span>
-            <span class="joy-tick joy-w"></span>
+        <div class="touch-joystick-wrap">
+          <div class="touch-joystick" id="touch-joystick" aria-label="Move Joystick">
+            <div class="touch-joystick-ring">
+              <span class="joy-tick joy-n"></span>
+              <span class="joy-tick joy-s"></span>
+              <span class="joy-tick joy-e"></span>
+              <span class="joy-tick joy-w"></span>
+            </div>
+            <div class="touch-joystick-knob" id="touch-joystick-knob"></div>
           </div>
-          <div class="touch-joystick-knob" id="touch-joystick-knob"></div>
+          <span class="touch-joystick-caption">MOVE</span>
         </div>
         <div class="touch-action-cluster" id="touch-action-cluster">
           <button type="button" class="touch-action-btn touch-action-interact" id="touch-btn-interact" aria-label="Interact">
@@ -609,6 +621,14 @@ export class OverlayUI {
           <button type="button" class="touch-action-btn touch-action-jump" id="touch-btn-jump" aria-label="Jump">
             <svg class="touch-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
             <span class="touch-btn-label">Jump</span>
+          </button>
+          <button type="button" class="touch-action-btn touch-action-lens portrait-quick-btn ${state.lensActive ? 'active' : ''}" id="touch-btn-lens" aria-label="Toggle Lens">
+            <svg class="touch-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+            <span class="touch-btn-label">Lens (F)</span>
+          </button>
+          <button type="button" class="touch-action-btn touch-action-journal portrait-quick-btn" id="touch-btn-journal" aria-label="Open Journal">
+            <svg class="touch-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            <span class="touch-btn-label">Journal (J)</span>
           </button>
         </div>
       `;
@@ -892,6 +912,8 @@ export class OverlayUI {
     const joystick = container.querySelector('#touch-joystick') as HTMLElement | null;
     const knob = container.querySelector('#touch-joystick-knob') as HTMLElement | null;
     this.touchInteractBtn = container.querySelector('#touch-btn-interact');
+    this.touchLensBtn = container.querySelector('#touch-btn-lens');
+    const journalBtn = container.querySelector('#touch-btn-journal') as HTMLElement | null;
     const jumpBtn = container.querySelector('#touch-btn-jump') as HTMLElement | null;
 
     if (joystick && knob) {
@@ -982,6 +1004,8 @@ export class OverlayUI {
     };
 
     bindTapButton(this.touchInteractBtn, () => this.cb.onInteract());
+    bindTapButton(this.touchLensBtn, () => this.cb.onToggleLens());
+    bindTapButton(journalBtn, () => this.cb.onToggleJournal());
 
     if (jumpBtn) {
       let jumpPointerId: number | null = null;

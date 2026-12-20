@@ -140,6 +140,17 @@ export class Room1ContaminantModal {
   // Magnify / Loupe lightbox
   private zoomedFungusId: ContaminantId | null = null;
 
+  // Mobile portrait (< 768px) 3-zone paged flow state
+  private mobilePage: 'maze' | 'spore' = 'maze';
+  private suppressedFlagId: ContaminantId | null = null;
+
+  // Mobile portrait (< 768px) Stage 2 two-step tap pager state
+  private stage2MobileView: 'fungi' | 'cases' = 'fungi';
+  private stage2FungiPage = 0;
+
+  // Mobile portrait (< 768px) Complete screen 2-page species summary pager state
+  private completeSummaryPage = 0;
+
   constructor(cb: Room1ContaminantCallbacks) {
     this.cb = cb;
     this.initShuffles();
@@ -193,6 +204,11 @@ export class Room1ContaminantModal {
     this.stage2FeedbackKind = '';
     this.latestPearlFungusId = null;
     this.zoomedFungusId = null;
+    this.mobilePage = 'maze';
+    this.suppressedFlagId = null;
+    this.stage2MobileView = 'fungi';
+    this.stage2FungiPage = 0;
+    this.completeSummaryPage = 0;
     this.initShuffles();
   }
 
@@ -311,6 +327,7 @@ export class Room1ContaminantModal {
     }
     this.arcadeScore = Math.max(this.arcadeScore, 2400);
     this.stage = 'complete';
+    this.completeSummaryPage = 0;
     this.activeFlagId = null;
     this.zoomedFungusId = null;
     if (!this.completionNotified) {
@@ -383,9 +400,14 @@ export class Room1ContaminantModal {
       this.timerRemaining = Math.max(0, this.timerRemaining - dt);
       const nextSec = Math.ceil(this.timerRemaining);
       if (nextSec !== prevSec) {
+        const formatted = this.formatTimer(this.timerRemaining);
         const timerEl = this.overlayEl?.querySelector('#r1-timer-val');
         if (timerEl) {
-          timerEl.textContent = this.formatTimer(this.timerRemaining);
+          timerEl.textContent = formatted;
+        }
+        const timerMobileEl = this.overlayEl?.querySelector('#r1-timer-val-m');
+        if (timerMobileEl) {
+          timerMobileEl.textContent = formatted;
         }
       }
     }
@@ -479,7 +501,14 @@ export class Room1ContaminantModal {
       if (this.securedFlags.has(f.id)) continue;
       const fx = f.flagPos.col + 0.5;
       const fy = f.flagPos.row + 0.5;
-      if (Math.hypot(this.playerX - fx, this.playerY - fy) < 0.42) {
+      const dist = Math.hypot(this.playerX - fx, this.playerY - fy);
+      if (this.suppressedFlagId === f.id) {
+        if (dist >= 0.65) {
+          this.suppressedFlagId = null;
+        }
+        continue;
+      }
+      if (dist < 0.42) {
         this.playerX = fx;
         this.playerY = fy;
         this.autoPath = [];
@@ -492,8 +521,65 @@ export class Room1ContaminantModal {
     }
   }
 
+  private getNextUnscannedFlag(afterId?: ContaminantId | null): ContaminantFungusSpec | null {
+    const list = ROOM1_CONTAMINANT_FUNGI;
+    if (afterId) {
+      const idx = list.findIndex((f) => f.id === afterId);
+      if (idx >= 0) {
+        for (let offset = 1; offset <= list.length; offset++) {
+          const candidate = list[(idx + offset) % list.length];
+          if (!this.securedFlags.has(candidate.id)) return candidate;
+        }
+        return null;
+      }
+    }
+    return list.find((f) => !this.securedFlags.has(f.id)) ?? null;
+  }
+
+  private backToMaze(): void {
+    if (this.activeFlagId && !this.securedFlags.has(this.activeFlagId)) {
+      this.suppressedFlagId = this.activeFlagId;
+    } else {
+      this.suppressedFlagId = null;
+    }
+    this.activeFlagId = null;
+    this.stage1ClueOpen = false;
+    this.stage1WrongId = null;
+    this.stage1Feedback = '';
+    this.stage1FeedbackKind = '';
+    this.mobilePage = 'maze';
+    if (this.securedFlags.size === ROOM1_CONTAMINANT_FUNGI.length) {
+      this.enterStage2();
+      return;
+    }
+    this.cb.onPlaySfx('biopulse', 1.05);
+    this.render();
+  }
+
+  private goToNextFlag(): void {
+    if (this.securedFlags.size === ROOM1_CONTAMINANT_FUNGI.length) {
+      this.enterStage2();
+      return;
+    }
+    const next = this.getNextUnscannedFlag(this.activeFlagId);
+    if (!next) {
+      this.enterStage2();
+      return;
+    }
+    this.suppressedFlagId = null;
+    this.playerX = next.flagPos.col + 0.5;
+    this.playerY = next.flagPos.row + 0.5;
+    this.autoPath = [];
+    this.keysHeld.clear();
+    this.desiredDirX = 0;
+    this.desiredDirY = 0;
+    this.openFlagQuiz(next.id);
+  }
+
   private openFlagQuiz(id: ContaminantId): void {
     this.activeFlagId = id;
+    this.suppressedFlagId = null;
+    this.mobilePage = 'spore';
     this.stage1ClueOpen = false;
     this.stage1WrongId = null;
     this.stage1Feedback = '';
@@ -526,6 +612,8 @@ export class Room1ContaminantModal {
 
   private resumeMazeSweep(): void {
     this.activeFlagId = null;
+    this.suppressedFlagId = null;
+    this.mobilePage = 'maze';
     this.stage1ClueOpen = false;
     this.stage1WrongId = null;
     this.stage1Feedback = '';
@@ -546,6 +634,8 @@ export class Room1ContaminantModal {
     this.stage2WrongScenarioId = null;
     this.stage2Feedback = '';
     this.stage2FeedbackKind = '';
+    this.stage2MobileView = 'fungi';
+    this.stage2FungiPage = 0;
     this.cb.onPlaySfx('chime', 1.12);
     this.render();
   }
@@ -554,7 +644,7 @@ export class Room1ContaminantModal {
     if (this.matchedFungi.has(scenarioFungus.id)) return;
     if (!this.selectedFungusId) {
       this.stage2Feedback =
-        'Select one of the 8 identified contaminant fungi in the left column first, then click its matching clinical infection scenario.';
+        'Select one of the 8 identified contaminant fungi first, then select its matching clinical infection scenario.';
       this.stage2FeedbackKind = 'err';
       this.cb.onPlaySfx('wrong_choice', 0.96);
       this.render();
@@ -578,6 +668,7 @@ export class Room1ContaminantModal {
           this.arcadeScore += Math.round(this.timerRemaining * 3);
         }
         this.stage = 'complete';
+        this.completeSummaryPage = 0;
         this.cb.onPlaySfx('lab_victory', 1.0);
         if (!this.completionNotified) {
           this.completionNotified = true;
@@ -634,6 +725,7 @@ export class Room1ContaminantModal {
     const startCell = { col: Math.floor(this.playerX), row: Math.floor(this.playerY) };
     const path = bfsPath(startCell, targetCell);
     if (path.length > 0) {
+      this.suppressedFlagId = null;
       this.autoPath = path;
       this.cb.onPlaySfx('biopulse', 1.2);
     } else if (startCell.col === targetCell.col && startCell.row === targetCell.row) {
@@ -870,7 +962,7 @@ export class Room1ContaminantModal {
       this.stage === 'stage1'
         ? `STAGE 1: SPORE RADAR SWEEP (${securedCount}/${totalCount})`
         : this.stage === 'stage2'
-          ? `STAGE 2: CLINICAL INFECTION TRIAGE (${matchedCount}/${scenarioTotal})`
+          ? `<span class="r1-lbl-full">STAGE 2: CLINICAL INFECTION TRIAGE (${matchedCount}/${scenarioTotal})</span><span class="r1-lbl-short">STAGE 2: TRIAGE (${matchedCount}/${scenarioTotal})</span>`
           : 'ALL STAGES CLEARED — LAB COMPLETE';
 
     let bodyHtml = '';
@@ -885,27 +977,33 @@ export class Room1ContaminantModal {
     const zoomHtml = this.zoomedFungusId ? this.renderZoomLightboxHtml(this.zoomedFungusId) : '';
 
     this.overlayEl.innerHTML = `
-      <div class="r1-cabinet-shell" role="dialog" aria-modal="true" aria-label="Contaminant Fungi Arcade Lab">
+      <div class="r1-cabinet-shell" data-stage="${this.stage}" data-mobile-page="${this.mobilePage}" role="dialog" aria-modal="true" aria-label="Contaminant Fungi Arcade Lab">
         <header class="r1-cabinet-topbar">
           <div class="r1-title-block">
             <div class="r1-pixel-title">CONTAMINANT FUNGI LAB</div>
             <div class="r1-stage-pill">${stageLabel}</div>
           </div>
           <div class="r1-topbar-controls">
-            <button type="button" class="r1-ctrl-btn ${this.difficulty === 'beginner' ? 'active-gold' : 'active-red'}" id="r1-toggle-diff">
-              ${this.difficulty === 'beginner' ? 'BEGINNER' : 'EXPERT'}
-            </button>
-            <button type="button" class="r1-ctrl-btn ${this.showThai ? 'active-green' : ''}" id="r1-toggle-th">
-              TH Hint / ไทย: ${this.showThai ? 'ON' : 'OFF'}
-            </button>
-            <button type="button" class="r1-ctrl-btn ${this.calmMode ? 'active-blue' : 'active-gold'}" id="r1-toggle-timer">
-              ${this.calmMode ? 'CALM (NO TIMER)' : `TIMER <span id="r1-timer-val">${this.formatTimer(this.timerRemaining)}</span>`}
-            </button>
-            <button type="button" class="r1-ctrl-btn" id="r1-toggle-sound">
-              ${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}
-            </button>
+            <div class="r1-topbar-toggles">
+              <button type="button" class="r1-ctrl-btn ${this.difficulty === 'beginner' ? 'active-gold' : 'active-red'}" id="r1-toggle-diff">
+                ${this.difficulty === 'beginner' ? 'BEGINNER' : 'EXPERT'}
+              </button>
+              <button type="button" class="r1-ctrl-btn ${this.showThai ? 'active-green' : ''}" id="r1-toggle-th">
+                <span class="r1-lbl-full">TH Hint / ไทย: ${this.showThai ? 'ON' : 'OFF'}</span>
+                <span class="r1-lbl-short">TH Hint / ไทย</span>
+              </button>
+              <button type="button" class="r1-ctrl-btn ${this.calmMode ? 'active-blue' : 'active-gold'}" id="r1-toggle-timer">
+                <span class="r1-lbl-full">${this.calmMode ? 'CALM (NO TIMER)' : `TIMER <span id="r1-timer-val">${this.formatTimer(this.timerRemaining)}</span>`}</span>
+                <span class="r1-lbl-short">${this.calmMode ? 'CALM' : `<span id="r1-timer-val-m">${this.formatTimer(this.timerRemaining)}</span>`}</span>
+              </button>
+              <button type="button" class="r1-ctrl-btn" id="r1-toggle-sound">
+                <span class="r1-lbl-full">${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}</span>
+                <span class="r1-lbl-short">${this.isMuted ? 'MUTED' : 'SOUND'}</span>
+              </button>
+            </div>
             <button type="button" class="r1-ctrl-btn r1-exit-btn" id="r1-exit-btn">
-              EXIT (ESC)
+              <span class="r1-lbl-full">EXIT (ESC)</span>
+              <span class="r1-lbl-short">EXIT</span>
             </button>
           </div>
         </header>
@@ -931,6 +1029,27 @@ export class Room1ContaminantModal {
     const securedCount = this.securedFlags.size;
     const totalCount = ROOM1_CONTAMINANT_FUNGI.length;
     const allSecured = securedCount === totalCount;
+    const activeFlag = this.activeFlagId ? this.getFungus(this.activeFlagId) : null;
+
+    const mobileModeBarHtml = `
+      <div class="r1-mobile-mode-bar" role="tablist" aria-label="Stage 1 view switcher">
+        <div class="r1-mobile-seg">
+          <button type="button" class="r1-mobile-seg-btn ${this.mobilePage === 'maze' ? 'active' : ''}" data-r1-page="maze" role="tab" aria-selected="${this.mobilePage === 'maze'}">
+            Maze
+          </button>
+          <button type="button" class="r1-mobile-seg-btn ${this.mobilePage === 'spore' ? 'active' : ''}" data-r1-page="spore" role="tab" aria-selected="${this.mobilePage === 'spore'}">
+            Spore ID${activeFlag ? ` #${activeFlag.flagNumber}` : ` (${securedCount}/${totalCount})`}
+          </button>
+        </div>
+        ${
+          this.mobilePage === 'maze'
+            ? `<button type="button" class="r1-mobile-next-cta" id="r1-mobile-next-spore">
+                ${allSecured ? 'Stage 2 →' : 'Next: Identify Spore →'}
+              </button>`
+            : `<span class="r1-mobile-score-chip">SCORE ${String(this.arcadeScore).padStart(5, '0')}</span>`
+        }
+      </div>
+    `;
 
     let inspectorHtml = '';
     if (this.activeFlagId) {
@@ -977,7 +1096,7 @@ export class Room1ContaminantModal {
         : '';
 
       const continueBtn = isSolved
-        ? `<button type="button" class="r1-primary-arcade-btn" id="r1-resume-maze-btn">
+        ? `<button type="button" class="r1-primary-arcade-btn r1-desktop-continue-btn" id="r1-resume-maze-btn">
             ${allSecured ? 'PROCEED TO STAGE 2: CLINICAL TRIAGE →' : 'FLAG SECURED! RETURN TO RADAR SWEEP →'}
           </button>`
         : '';
@@ -1044,7 +1163,17 @@ export class Room1ContaminantModal {
       `;
     }
 
+    const mobilePagerFooterHtml = `
+      <div class="r1-mobile-pager-footer">
+        <button type="button" class="r1-mobile-pager-btn secondary" id="r1-mobile-back-maze">← Back to Maze</button>
+        <button type="button" class="r1-mobile-pager-btn primary" id="r1-mobile-next-flag">
+          ${allSecured ? 'Stage 2: Triage →' : 'Next Flag →'}
+        </button>
+      </div>
+    `;
+
     return `
+      ${mobileModeBarHtml}
       <div class="r1-stage1-grid">
         <div class="r1-maze-column">
           <div class="r1-maze-hud-strip">
@@ -1078,11 +1207,13 @@ export class Room1ContaminantModal {
             </div>
           </div>
           <div class="r1-maze-hint-bar">
-            WASD / ARROWS to drive • CLICK / TAP any Spore Flag on maze to auto-navigate
+            <span class="r1-lbl-full">WASD / ARROWS to drive • CLICK / TAP any Spore Flag on maze to auto-navigate</span>
+            <span class="r1-lbl-short">Tap any Spore Flag on maze or steer with D-pad</span>
           </div>
         </div>
         <div class="r1-inspector-column">
           ${inspectorHtml}
+          ${mobilePagerFooterHtml}
         </div>
       </div>
     `;
@@ -1090,12 +1221,15 @@ export class Room1ContaminantModal {
 
   private renderStage2Html(): string {
     const selectedFungus = this.selectedFungusId ? this.getFungus(this.selectedFungusId) : null;
+    const matchedCount = this.matchedFungi.size;
+    const scenarioTotal = ROOM1_STAGE2_SCENARIOS.length;
 
-    const fungiCards = ROOM1_CONTAMINANT_FUNGI.map((f) => {
+    const fungiCards = ROOM1_CONTAMINANT_FUNGI.map((f, idx) => {
       const matched = this.matchedFungi.has(f.id);
       const selected = this.selectedFungusId === f.id && !matched;
+      const fungiPage = idx < 4 ? 0 : 1;
       return `
-        <div class="r1-triage-fungus-card ${selected ? 'is-selected' : ''} ${matched ? 'is-matched' : ''}" data-select-fungus="${f.id}">
+        <div class="r1-triage-fungus-card ${selected ? 'is-selected' : ''} ${matched ? 'is-matched' : ''}" data-select-fungus="${f.id}" data-fungi-page="${fungiPage}">
           <button type="button" class="r1-thumb-zoom-btn" data-zoom-id="${f.id}" title="Magnify Lactophenol Cotton Blue slide">
             ${this.renderSpecimenMediaHtml(f, 'r1-thumb-img', `${f.name} Lactophenol Cotton Blue thumbnail`)}
             <span class="r1-thumb-loupe">🔍</span>
@@ -1124,11 +1258,17 @@ export class Room1ContaminantModal {
       })
       .join('');
 
+    const mobileUnselectedHint =
+      this.stage2MobileView === 'fungi'
+        ? `Tap a fungus below (Page ${this.stage2FungiPage + 1}/2), then tap Cases →`
+        : 'No fungus selected — tap ← Fungi to pick one';
+
     const clueBlock =
       selectedFungus && this.difficulty === 'beginner'
         ? `
           <div class="r1-s2-clue-bar">
-            <span>Selected: <strong><em>${selectedFungus.name}</em></strong> (${selectedFungus.morphologyShort})</span>
+            <span class="r1-lbl-full">Selected: <strong><em>${selectedFungus.name}</em></strong> (${selectedFungus.morphologyShort})</span>
+            <span class="r1-lbl-short"><span class="r1-s2-selected-pill">Selected: <strong><em>${selectedFungus.name}</em></strong></span></span>
             <button type="button" class="r1-clue-btn" id="r1-s2-clue-btn">
               ${this.stage2ClueOpen ? 'Hide Clue' : 'Show Clue'}
             </button>
@@ -1143,8 +1283,18 @@ export class Room1ContaminantModal {
           }
         `
         : selectedFungus
-          ? `<div class="r1-s2-clue-bar"><span>Selected: <strong><em>${selectedFungus.name}</em></strong> — Click its matching clinical infection scenario on the right.</span></div>`
-          : `<div class="r1-s2-clue-bar"><span>Select a contaminant fungus on the left (${ROOM1_CONTAMINANT_FUNGI.length} candidates), then click its matching clinical infection scenario on the right (${ROOM1_STAGE2_SCENARIOS.length} cases).</span></div>`;
+          ? `
+            <div class="r1-s2-clue-bar">
+              <span class="r1-lbl-full">Selected: <strong><em>${selectedFungus.name}</em></strong> — Click its matching clinical infection scenario on the right.</span>
+              <span class="r1-lbl-short"><span class="r1-s2-selected-pill">Selected: <strong><em>${selectedFungus.name}</em></strong></span></span>
+            </div>
+          `
+          : `
+            <div class="r1-s2-clue-bar">
+              <span class="r1-lbl-full">Select a contaminant fungus on the left (${ROOM1_CONTAMINANT_FUNGI.length} candidates), then click its matching clinical infection scenario on the right (${scenarioTotal} cases).</span>
+              <span class="r1-lbl-short">${mobileUnselectedHint}</span>
+            </div>
+          `;
 
     const pearlFungus = this.latestPearlFungusId ? this.getFungus(this.latestPearlFungusId) : null;
     const pearlBlock = pearlFungus
@@ -1159,36 +1309,87 @@ export class Room1ContaminantModal {
 
     const feedbackBlock =
       this.stage2Feedback && this.stage2FeedbackKind === 'err'
-        ? `<div class="r1-feedback-box err">${this.stage2Feedback}</div>`
+        ? `<div class="r1-feedback-box err r1-desktop-err-feedback">${this.stage2Feedback}</div>`
         : '';
 
+    const mobileToastBlock = this.stage2Feedback
+      ? `
+        <div class="r1-s2-mobile-toast ${this.stage2FeedbackKind === 'ok' ? 'ok' : 'err'}" role="status">
+          <span class="r1-s2-toast-text">
+            ${
+              this.stage2FeedbackKind === 'ok'
+                ? `✓ ${this.stage2Feedback} (${matchedCount}/${scenarioTotal} toward Letter "S")`
+                : this.stage2Feedback
+            }
+          </span>
+          <button type="button" class="r1-s2-toast-close" id="r1-s2-toast-close" aria-label="Dismiss message">×</button>
+        </div>
+      `
+      : '';
+
+    const mobilePagerHtml =
+      this.stage2MobileView === 'fungi'
+        ? `
+          <div class="r1-s2-mobile-pager">
+            <div class="r1-s2-page-ctrl" role="group" aria-label="Fungi pages">
+              <button type="button" class="r1-s2-page-arrow" id="r1-s2-page-prev" aria-label="Previous fungi page" ${this.stage2FungiPage === 0 ? 'disabled' : ''}>◀</button>
+              <button type="button" class="r1-s2-page-indicator" id="r1-s2-page-toggle">Page ${this.stage2FungiPage + 1} / 2</button>
+              <button type="button" class="r1-s2-page-arrow" id="r1-s2-page-next" aria-label="Next fungi page" ${this.stage2FungiPage === 1 ? 'disabled' : ''}>▶</button>
+            </div>
+            <button type="button" class="r1-s2-switch-btn ${selectedFungus ? 'is-ready' : ''}" id="r1-s2-go-cases">
+              Cases (${matchedCount}/${scenarioTotal}) →
+            </button>
+          </div>
+        `
+        : `
+          <div class="r1-s2-mobile-pager">
+            <button type="button" class="r1-s2-switch-btn secondary" id="r1-s2-go-fungi">
+              ← Fungi
+            </button>
+            <div class="r1-s2-letter-progress" aria-label="Progress toward Letter S">
+              LETTER "S" • ${matchedCount}/${scenarioTotal}
+            </div>
+          </div>
+        `;
+
     return `
-      <div class="r1-stage2-wrap">
+      <div class="r1-stage2-wrap" data-s2-view="${this.stage2MobileView}" data-s2-fungi-page="${this.stage2FungiPage}">
         <div class="r1-stage2-header-strip">
-          <div class="r1-s2-banner-title">CLINICAL INFECTION TRIAGE — Match the ${ROOM1_STAGE2_SCENARIOS.length} Clinical Scenarios From All ${ROOM1_CONTAMINANT_FUNGI.length} Identified Fungi</div>
-          <div class="r1-s2-score-pill">SCORE ${String(this.arcadeScore).padStart(5, '0')} • ${this.matchedFungi.size}/${ROOM1_STAGE2_SCENARIOS.length} MATCHED</div>
+          <div class="r1-s2-banner-title">
+            <span class="r1-lbl-full">CLINICAL INFECTION TRIAGE — Match the ${scenarioTotal} Clinical Scenarios From All ${ROOM1_CONTAMINANT_FUNGI.length} Identified Fungi</span>
+            <span class="r1-lbl-short">CLINICAL TRIAGE</span>
+          </div>
+          <div class="r1-s2-score-pill">SCORE ${String(this.arcadeScore).padStart(5, '0')} • ${matchedCount}/${scenarioTotal} MATCHED</div>
         </div>
         ${clueBlock}
         ${feedbackBlock}
+        ${mobileToastBlock}
         ${pearlBlock}
         <div class="r1-stage2-columns">
-          <div class="r1-stage2-col">
-            <div class="r1-col-label">1. SELECT CONTAMINANT FUNGUS</div>
+          <div class="r1-stage2-col r1-stage2-col-fungi">
+            <div class="r1-col-label">
+              <span class="r1-lbl-full">1. SELECT CONTAMINANT FUNGUS</span>
+              <span class="r1-lbl-short">1. FUNGI (PAGE ${this.stage2FungiPage + 1}/2)</span>
+            </div>
             <div class="r1-triage-list">${fungiCards}</div>
           </div>
-          <div class="r1-stage2-col">
-            <div class="r1-col-label">2. MATCH CLINICAL INFECTION SCENARIO</div>
+          <div class="r1-stage2-col r1-stage2-col-cases">
+            <div class="r1-col-label">
+              <span class="r1-lbl-full">2. MATCH CLINICAL INFECTION SCENARIO</span>
+              <span class="r1-lbl-short">2. CLINICAL SCENARIOS (${matchedCount}/${scenarioTotal})</span>
+            </div>
             <div class="r1-scenario-list">${scenarioCards}</div>
           </div>
         </div>
+        ${mobilePagerHtml}
       </div>
     `;
   }
 
   private renderCompleteHtml(): string {
     const summaryRows = ROOM1_CONTAMINANT_FUNGI.map(
-      (f) => `
-      <div class="r1-summary-chip">
+      (f, idx) => `
+      <div class="r1-summary-chip" data-summary-page="${idx < 4 ? 0 : 1}">
         <strong><em>${f.name}</em></strong>
         <span>${f.morphologyShort}</span>
         <small>${f.clinicalTitle}</small>
@@ -1197,7 +1398,7 @@ export class Room1ContaminantModal {
     ).join('');
 
     return `
-      <div class="r1-complete-panel">
+      <div class="r1-complete-panel" data-complete-page="${this.completeSummaryPage}">
         <div class="r1-complete-badge-row">
           <div class="r1-letter-award-tile">S</div>
           <div class="r1-complete-copy">
@@ -1214,6 +1415,12 @@ export class Room1ContaminantModal {
         </div>
 
         <div class="r1-summary-grid">${summaryRows}</div>
+
+        <div class="r1-complete-mobile-pager" role="group" aria-label="Species summary pages">
+          <button type="button" class="r1-complete-page-btn" id="r1-complete-prev-btn" ${this.completeSummaryPage === 0 ? 'disabled' : ''}>← Prev</button>
+          <span class="r1-complete-page-label">Summary ${this.completeSummaryPage + 1}/2</span>
+          <button type="button" class="r1-complete-page-btn" id="r1-complete-next-btn" ${this.completeSummaryPage === 1 ? 'disabled' : ''}>Next →</button>
+        </div>
 
         <div class="r1-complete-actions">
           <button type="button" class="r1-secondary-arcade-btn" id="r1-play-again-btn">PLAY AGAIN</button>
@@ -1325,12 +1532,51 @@ export class Room1ContaminantModal {
       btn.addEventListener('pointercancel', release);
     });
 
+    // Mobile portrait Mode Switcher & Pager Footer
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-r1-page]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.r1Page as 'maze' | 'spore';
+        if (target === this.mobilePage) return;
+        if (target === 'maze') {
+          this.backToMaze();
+        } else {
+          this.mobilePage = 'spore';
+          this.cb.onPlaySfx('biocard', 1.05);
+          this.render();
+        }
+      });
+    });
+
+    this.overlayEl.querySelector('#r1-mobile-next-spore')?.addEventListener('click', () => {
+      if (this.activeFlagId) {
+        this.mobilePage = 'spore';
+        this.cb.onPlaySfx('biocard', 1.08);
+        this.render();
+      } else {
+        this.goToNextFlag();
+      }
+    });
+
+    this.overlayEl.querySelector('#r1-mobile-back-maze')?.addEventListener('click', () => {
+      this.backToMaze();
+    });
+
+    this.overlayEl.querySelector('#r1-mobile-next-flag')?.addEventListener('click', () => {
+      this.goToNextFlag();
+    });
+
     // Stage 1 flag checklist quick-navigate
     this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-nav-flag]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.navFlag as ContaminantId;
         const f = this.getFungus(id);
-        if (this.securedFlags.has(id)) {
+        const isMobilePortrait =
+          window.matchMedia('(max-width: 767px)').matches ||
+          window.matchMedia('(max-width: 820px) and (orientation: portrait)').matches;
+        if (this.securedFlags.has(id) || isMobilePortrait) {
+          this.playerX = f.flagPos.col + 0.5;
+          this.playerY = f.flagPos.row + 0.5;
+          this.autoPath = [];
           this.openFlagQuiz(id);
           return;
         }
@@ -1401,6 +1647,47 @@ export class Room1ContaminantModal {
       this.render();
     });
 
+    this.overlayEl.querySelector('#r1-s2-page-prev')?.addEventListener('click', () => {
+      if (this.stage2FungiPage !== 0) {
+        this.stage2FungiPage = 0;
+        this.cb.onPlaySfx('biocard', 1.04);
+        this.render();
+      }
+    });
+
+    this.overlayEl.querySelector('#r1-s2-page-next')?.addEventListener('click', () => {
+      if (this.stage2FungiPage !== 1) {
+        this.stage2FungiPage = 1;
+        this.cb.onPlaySfx('biocard', 1.08);
+        this.render();
+      }
+    });
+
+    this.overlayEl.querySelector('#r1-s2-page-toggle')?.addEventListener('click', () => {
+      this.stage2FungiPage = this.stage2FungiPage === 0 ? 1 : 0;
+      this.cb.onPlaySfx('biocard', 1.06);
+      this.render();
+    });
+
+    this.overlayEl.querySelector('#r1-s2-go-cases')?.addEventListener('click', () => {
+      this.stage2MobileView = 'cases';
+      this.cb.onPlaySfx('biocard', 1.1);
+      this.render();
+    });
+
+    this.overlayEl.querySelector('#r1-s2-go-fungi')?.addEventListener('click', () => {
+      this.stage2MobileView = 'fungi';
+      this.stage2WrongScenarioId = null;
+      this.cb.onPlaySfx('biocard', 1.02);
+      this.render();
+    });
+
+    this.overlayEl.querySelector('#r1-s2-toast-close')?.addEventListener('click', () => {
+      this.stage2Feedback = '';
+      this.stage2FeedbackKind = '';
+      this.render();
+    });
+
     // Magnify / Loupe open & close
     this.overlayEl.querySelectorAll<HTMLElement>('[data-zoom-id]').forEach((el) => {
       el.addEventListener('click', (e) => {
@@ -1424,7 +1711,23 @@ export class Room1ContaminantModal {
       }
     });
 
-    // Complete screen actions
+    // Complete screen actions & mobile 2-page summary pager
+    this.overlayEl.querySelector('#r1-complete-prev-btn')?.addEventListener('click', () => {
+      if (this.completeSummaryPage !== 0) {
+        this.completeSummaryPage = 0;
+        this.cb.onPlaySfx('biocard', 1.04);
+        this.render();
+      }
+    });
+
+    this.overlayEl.querySelector('#r1-complete-next-btn')?.addEventListener('click', () => {
+      if (this.completeSummaryPage !== 1) {
+        this.completeSummaryPage = 1;
+        this.cb.onPlaySfx('biocard', 1.08);
+        this.render();
+      }
+    });
+
     this.overlayEl.querySelector('#r1-play-again-btn')?.addEventListener('click', () => {
       this.letterAlreadyEarned = true;
       this.resetProgress();

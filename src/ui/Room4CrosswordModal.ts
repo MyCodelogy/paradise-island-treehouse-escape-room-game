@@ -18,6 +18,7 @@ export interface Room4CrosswordCallbacks {
 }
 
 type CrosswordStage = 'puzzle' | 'victory';
+type CrosswordMobileTab = 'grid' | 'clues' | 'tools';
 
 const MOBILE_KEYS_ROW1 = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'];
 const MOBILE_KEYS_ROW2 = ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'];
@@ -37,9 +38,12 @@ export class Room4CrosswordModal {
   private activeDir: CrosswordDirection = 'across';
 
   private stage: CrosswordStage = 'puzzle';
+  private mobileTab: CrosswordMobileTab = 'grid';
+  private mobileClueDir: CrosswordDirection = 'across';
   private showThaiHint = false;
   private showStudyHint = false;
   private showOnScreenKeys = false;
+  private keypadUserToggled = false;
   private statusBanner = 'Select any clue or cell and type to solve all 8 mycology terms!';
   private statusKind: 'info' | 'ok' | 'err' = 'info';
 
@@ -49,9 +53,16 @@ export class Room4CrosswordModal {
   constructor(callbacks: Room4CrosswordCallbacks) {
     this.cb = callbacks;
     this.grid = buildCrosswordGrid();
-    this.showOnScreenKeys =
-      typeof window !== 'undefined' &&
-      (Boolean(window.matchMedia?.('(pointer: coarse)').matches) || navigator.maxTouchPoints > 0);
+    this.showOnScreenKeys = this.shouldDefaultOnScreenKeys();
+  }
+
+  private shouldDefaultOnScreenKeys(): boolean {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.innerWidth < 768 ||
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+      navigator.maxTouchPoints > 0
+    );
   }
 
   public isCompleted(): boolean {
@@ -66,6 +77,8 @@ export class Room4CrosswordModal {
 
   private resetRunState(): void {
     this.stage = 'puzzle';
+    this.mobileTab = 'grid';
+    this.mobileClueDir = 'across';
     this.entries = {};
     this.cellStatus = {};
     this.activeRow = 0;
@@ -80,6 +93,10 @@ export class Room4CrosswordModal {
     if (this.isOpen) return;
     this.isOpen = true;
     this.isMuted = isMuted;
+    this.mobileTab = 'grid';
+    if (!this.keypadUserToggled) {
+      this.showOnScreenKeys = this.shouldDefaultOnScreenKeys();
+    }
     if (alreadyCompleted) {
       this.completed = true;
       this.bonusAwarded = true;
@@ -202,13 +219,15 @@ export class Room4CrosswordModal {
         this.activeDir = this.getWordById(cell.wordIds[0])!.direction;
       }
     }
+    this.mobileClueDir = this.activeDir;
     this.showStudyHint = false;
     this.cb.onPlaySfx('coverslip', 1.12);
     this.render();
   }
 
-  private selectWord(w: CrosswordWordDef): void {
+  private selectWord(w: CrosswordWordDef, returnToGrid = false): void {
     this.activeDir = w.direction;
+    this.mobileClueDir = w.direction;
     const cells = getWordCells(w);
     // Focus first empty cell in the word, or start of word if full
     const firstEmpty = cells.find((pt) => !this.entries[this.cellKey(pt.row, pt.col)]);
@@ -216,8 +235,18 @@ export class Room4CrosswordModal {
     this.activeRow = target.row;
     this.activeCol = target.col;
     this.showStudyHint = false;
+    if (returnToGrid) {
+      this.mobileTab = 'grid';
+    }
     this.cb.onPlaySfx('coverslip', 1.05);
     this.render();
+  }
+
+  private cycleActiveWord(step = 1): void {
+    const active = this.getActiveWord();
+    const idx = ROOM4_CROSSWORD_WORDS.findIndex((w) => w.id === active.id);
+    const nextIdx = (idx + step + ROOM4_CROSSWORD_WORDS.length) % ROOM4_CROSSWORD_WORDS.length;
+    this.selectWord(ROOM4_CROSSWORD_WORDS[nextIdx], false);
   }
 
   private inputLetter(letter: string): void {
@@ -514,7 +543,10 @@ export class Room4CrosswordModal {
       }
     }
 
-    const renderClueList = (words: CrosswordWordDef[], label: string) => {
+    const acrossSolved = acrossWords.filter((w) => this.isWordSolved(w)).length;
+    const downSolved = downWords.filter((w) => this.isWordSolved(w)).length;
+
+    const renderClueList = (words: CrosswordWordDef[], label: string, dir: CrosswordDirection) => {
       const items = words
         .map((w) => {
           const solved = this.isWordSolved(w);
@@ -536,7 +568,7 @@ export class Room4CrosswordModal {
         })
         .join('');
       return `
-        <div class="cw-clue-group">
+        <div class="cw-clue-group" data-clue-dir="${dir}">
           <div class="cw-clue-group-title">${label}</div>
           <div class="cw-clue-list">${items}</div>
         </div>
@@ -558,11 +590,11 @@ export class Room4CrosswordModal {
         <div class="cw-active-clue-head">
           <span class="cw-active-badge">${activeWord.number} ${activeWord.direction.toUpperCase()} · ${activeWord.answer.length} LETTERS</span>
           <div class="cw-active-actions">
-            <button type="button" class="cw-tool-btn ${this.showStudyHint ? 'active' : ''}" id="cw-btn-hint">SHOW CLUE</button>
-            <button type="button" class="cw-tool-btn" id="cw-btn-reveal">REVEAL LETTER</button>
-            <button type="button" class="cw-tool-btn" id="cw-btn-check-word">CHECK WORD</button>
-            <button type="button" class="cw-tool-btn primary" id="cw-btn-check-grid">CHECK GRID</button>
-            <button type="button" class="cw-tool-btn ${this.showOnScreenKeys ? 'active' : ''}" id="cw-btn-kbd">KEYPAD</button>
+            <button type="button" class="cw-tool-btn ${this.showStudyHint ? 'active' : ''}" id="cw-btn-hint" data-cw-action="hint">SHOW CLUE</button>
+            <button type="button" class="cw-tool-btn" id="cw-btn-reveal" data-cw-action="reveal">REVEAL LETTER</button>
+            <button type="button" class="cw-tool-btn" id="cw-btn-check-word" data-cw-action="check-word">CHECK WORD</button>
+            <button type="button" class="cw-tool-btn primary" id="cw-btn-check-grid" data-cw-action="check-grid">CHECK GRID</button>
+            <button type="button" class="cw-tool-btn ${this.showOnScreenKeys ? 'active' : ''}" id="cw-btn-kbd" data-cw-action="kbd">KEYPAD</button>
           </div>
         </div>
         <p class="cw-active-clue-text">${activeWord.clue}</p>
@@ -576,11 +608,61 @@ export class Room4CrosswordModal {
             ${gridHtml}
           </div>
           <div class="cw-status-line ${this.statusKind}">${this.statusBanner}</div>
-          ${keyboardHtml}
+          <div class="cw-mobile-dock">
+            <div class="cw-mobile-clue-wrap" role="region" aria-label="Active clue">
+              <div class="cw-mobile-clue-card">
+                <div class="cw-mobile-clue-head">
+                  <span class="cw-mobile-clue-badge">${activeWord.number} ${activeWord.direction.toUpperCase()} · ${activeWord.answer.length} LETTERS</span>
+                  <div class="cw-mobile-clue-nav">
+                    <button type="button" class="cw-mobile-clue-nav-btn" id="cw-mobile-clue-prev" aria-label="Previous clue">◂ PREV</button>
+                    <button type="button" class="cw-mobile-clue-nav-btn" id="cw-mobile-clue-next" aria-label="Next clue">NEXT ▸</button>
+                  </div>
+                </div>
+                <p class="cw-mobile-clue-full">${activeWord.clue}</p>
+                ${this.showStudyHint ? `<p class="cw-mobile-clue-study"><strong>Study Clue:</strong> ${activeWord.hint}</p>` : ''}
+                ${this.showThaiHint ? `<p class="cw-mobile-clue-thai"><strong>คำใบ้:</strong> ${activeWord.thaiHint}</p>` : ''}
+              </div>
+            </div>
+            ${keyboardHtml}
+          </div>
         </div>
-        <div class="cw-clues-col">
-          ${renderClueList(acrossWords, 'ACROSS')}
-          ${renderClueList(downWords, 'DOWN')}
+        <div class="cw-clues-col" data-active-dir="${this.mobileClueDir}">
+          <div class="cw-clue-subtabs" role="tablist" aria-label="Clue direction">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${this.mobileClueDir === 'across'}"
+              class="cw-clue-subtab-btn ${this.mobileClueDir === 'across' ? 'active' : ''}"
+              data-cw-dir="across"
+            >ACROSS (${acrossSolved}/${acrossWords.length})</button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${this.mobileClueDir === 'down'}"
+              class="cw-clue-subtab-btn ${this.mobileClueDir === 'down' ? 'active' : ''}"
+              data-cw-dir="down"
+            >DOWN (${downSolved}/${downWords.length})</button>
+          </div>
+          ${renderClueList(acrossWords, 'ACROSS', 'across')}
+          ${renderClueList(downWords, 'DOWN', 'down')}
+        </div>
+        <div class="cw-mobile-tools-panel" role="tabpanel" aria-label="Crossword tools">
+          <div class="cw-mobile-tools-active">
+            <div class="cw-mobile-tools-head">
+              <span class="cw-active-badge">${activeWord.number} ${activeWord.direction.toUpperCase()} · ${activeWord.answer.length} LETTERS</span>
+            </div>
+            <p class="cw-active-clue-text">${activeWord.clue}</p>
+            ${this.showStudyHint ? `<p class="cw-study-hint"><strong>Study Clue:</strong> ${activeWord.hint}</p>` : ''}
+            ${this.showThaiHint ? `<p class="cw-thai-hint"><strong>คำใบ้ (ไทย):</strong> ${activeWord.thaiHint}</p>` : ''}
+          </div>
+          <div class="cw-mobile-tools-grid">
+            <button type="button" class="cw-tool-btn ${this.showStudyHint ? 'active' : ''}" data-cw-action="hint">SHOW CLUE</button>
+            <button type="button" class="cw-tool-btn" data-cw-action="reveal">REVEAL LETTER</button>
+            <button type="button" class="cw-tool-btn" data-cw-action="check-word">CHECK WORD</button>
+            <button type="button" class="cw-tool-btn primary" data-cw-action="check-grid">CHECK GRID</button>
+            <button type="button" class="cw-tool-btn cw-tool-btn-span2 ${this.showOnScreenKeys ? 'active' : ''}" data-cw-action="kbd">KEYPAD: ${this.showOnScreenKeys ? 'ON' : 'OFF'}</button>
+          </div>
+          <div class="cw-status-line ${this.statusKind}">${this.statusBanner}</div>
         </div>
       </div>
     `;
@@ -590,21 +672,21 @@ export class Room4CrosswordModal {
     return `
       <div class="cw-victory-card">
         <div class="cw-victory-art-wrap">
-          <img class="cw-victory-art" src="assets/illustrations/breezy_bedroom_badge.jpg" alt="Cozy Breezy Treehouse Bedroom" />
+          <img class="cw-victory-art" src="assets/illustrations/breezy_bedroom_badge.jpg" width="1376" height="768" alt="Cozy Breezy Treehouse Bedroom" />
           <span class="cw-victory-ribbon">ACCOMMODATION UNLOCKED</span>
         </div>
         <div class="cw-victory-copy">
           <h3 class="cw-victory-title">COZY BREEZY BEDROOM UNLOCKED!</h3>
           <p class="cw-victory-lead">
-            All 8 mycology crossword terms mastered! Room 4 (<strong>Banyan Heart</strong>) has been transformed into a sunlit, breezy treehouse bedroom with warm teak wood framing, a plush bed with a crisp white quilted comforter and fluffy pillows, and billowing white lacey curtains.
+            All 8 mycology terms mastered! Room 4 (<strong>Banyan Heart</strong>) is now a breezy teakwood bedroom with a plush bed and lacey curtains.
           </p>
           ${
             this.showThaiHint
-              ? `<p class="cw-thai-hint"><strong>ปลดล็อกห้องพักเรียบร้อย!</strong> ห้อง 4 (Banyan Heart) ได้รับการตกแต่งเป็นห้องนอนบ้านต้นไม้รับลม พร้อมโครงไม้สักอุ่น เตียงผ้านวมสีขาวนุ่ม หมอนฟู และผ้าม่านลูกไม้สีขาวพลิ้วไหว พร้อมบันทึกในสมุดบันทึก (J)</p>`
+              ? `<p class="cw-thai-hint cw-victory-thai"><strong>ปลดล็อกห้องพักแล้ว!</strong> ห้อง 4 (Banyan Heart) กลายเป็นห้องนอนบ้านต้นไม้รับลมพร้อมเตียงนุ่มและม่านลูกไม้สีขาว</p>`
               : ''
           }
           <div class="cw-victory-note">
-            <strong>Accommodation Bonus:</strong> Saved in your Field Journal (J). <em>No FUNGUS letter code is awarded from this cozy bedroom puzzle.</em>
+            <strong>Accommodation Bonus:</strong> Saved in Field Journal (J). <em>No FUNGUS letter code awarded.</em>
           </div>
           <div class="cw-victory-actions">
             <button type="button" class="cw-btn-secondary" id="cw-btn-play-again">PLAY AGAIN</button>
@@ -619,8 +701,19 @@ export class Room4CrosswordModal {
     if (!this.overlayEl) return;
     const solvedCount = this.getSolvedWordCount();
 
+    const mobileTabsHtml =
+      this.stage === 'puzzle'
+        ? `
+          <div class="cw-mobile-tabs" role="tablist" aria-label="Crossword sections">
+            <button type="button" role="tab" aria-selected="${this.mobileTab === 'grid'}" class="cw-mobile-tab-btn ${this.mobileTab === 'grid' ? 'active' : ''}" data-cw-tab="grid">GRID</button>
+            <button type="button" role="tab" aria-selected="${this.mobileTab === 'clues'}" class="cw-mobile-tab-btn ${this.mobileTab === 'clues' ? 'active' : ''}" data-cw-tab="clues">CLUES</button>
+            <button type="button" role="tab" aria-selected="${this.mobileTab === 'tools'}" class="cw-mobile-tab-btn ${this.mobileTab === 'tools' ? 'active' : ''}" data-cw-tab="tools">TOOLS</button>
+          </div>
+        `
+        : '';
+
     this.overlayEl.innerHTML = `
-      <div class="cw-modal-shell" role="dialog" aria-modal="true" aria-label="Room 4 Mycology Crossword Puzzle">
+      <div class="cw-modal-shell" data-mobile-tab="${this.mobileTab}" data-stage="${this.stage}" role="dialog" aria-modal="true" aria-label="Room 4 Mycology Crossword Puzzle">
         <div class="cw-topbar">
           <div class="cw-title-wrap">
             <span class="cw-room-pill">ROOM 4 · BANYAN HEART</span>
@@ -633,6 +726,7 @@ export class Room4CrosswordModal {
             <button type="button" class="cw-hud-btn exit" id="cw-btn-exit">EXIT (ESC)</button>
           </div>
         </div>
+        ${mobileTabsHtml}
         <div class="cw-body">
           ${this.stage === 'victory' ? this.renderVictoryView() : this.renderPuzzleView()}
         </div>
@@ -672,28 +766,57 @@ export class Room4CrosswordModal {
       return;
     }
 
-    this.overlayEl.querySelector('#cw-btn-hint')?.addEventListener('click', () => {
-      this.showStudyHint = !this.showStudyHint;
-      this.cb.onPlaySfx('coverslip', 1.08);
-      this.render();
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-cw-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.cwTab as CrosswordMobileTab | undefined;
+        if (!nextTab || nextTab === this.mobileTab) return;
+        this.mobileTab = nextTab;
+        if (nextTab === 'clues') {
+          this.mobileClueDir = this.getActiveWord().direction;
+        }
+        this.cb.onPlaySfx('coverslip', 1.05);
+        this.render();
+      });
     });
 
-    this.overlayEl.querySelector('#cw-btn-reveal')?.addEventListener('click', () => {
-      this.revealActiveLetter();
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-cw-dir]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextDir = btn.dataset.cwDir as CrosswordDirection | undefined;
+        if (!nextDir || nextDir === this.mobileClueDir) return;
+        this.mobileClueDir = nextDir;
+        this.cb.onPlaySfx('coverslip', 1.05);
+        this.render();
+      });
     });
 
-    this.overlayEl.querySelector('#cw-btn-check-word')?.addEventListener('click', () => {
-      this.checkActiveWord();
+    this.overlayEl.querySelector('#cw-mobile-clue-prev')?.addEventListener('click', () => {
+      this.cycleActiveWord(-1);
     });
 
-    this.overlayEl.querySelector('#cw-btn-check-grid')?.addEventListener('click', () => {
-      this.checkFullGrid();
+    this.overlayEl.querySelector('#cw-mobile-clue-next')?.addEventListener('click', () => {
+      this.cycleActiveWord(1);
     });
 
-    this.overlayEl.querySelector('#cw-btn-kbd')?.addEventListener('click', () => {
-      this.showOnScreenKeys = !this.showOnScreenKeys;
-      this.cb.onPlaySfx('coverslip', 1.04);
-      this.render();
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-cw-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const action = btn.dataset.cwAction;
+        if (action === 'hint') {
+          this.showStudyHint = !this.showStudyHint;
+          this.cb.onPlaySfx('coverslip', 1.08);
+          this.render();
+        } else if (action === 'reveal') {
+          this.revealActiveLetter();
+        } else if (action === 'check-word') {
+          this.checkActiveWord();
+        } else if (action === 'check-grid') {
+          this.checkFullGrid();
+        } else if (action === 'kbd') {
+          this.keypadUserToggled = true;
+          this.showOnScreenKeys = !this.showOnScreenKeys;
+          this.cb.onPlaySfx('coverslip', 1.04);
+          this.render();
+        }
+      });
     });
 
     this.overlayEl.querySelectorAll<HTMLButtonElement>('.cw-cell-letter').forEach((btn) => {
@@ -708,7 +831,7 @@ export class Room4CrosswordModal {
       btn.addEventListener('click', () => {
         const id = btn.dataset.wordId;
         const w = id ? this.getWordById(id) : undefined;
-        if (w) this.selectWord(w);
+        if (w) this.selectWord(w, true);
       });
     });
 

@@ -58,17 +58,20 @@ export class Room5SystemicModal {
   // Stage 2: Pathogenesis Order state
   private pathPlaced: Record<number, number | null> = { 1: null, 2: null, 3: null, 4: null };
   private selectedPathCard: number | null = null;
+  private pathSubStep: 0 | 1 = 0;
   private pathFeedback = '';
   private pathFeedbackKind: 'ok' | 'err' | '' = '';
 
   // Stage 3: Dimorphism Pairing state
   private dimorphPaired: Partial<Record<SystemicPathogenId, boolean>> = {};
   private selectedHostCard: SystemicPathogenId | null = null;
+  private dimorphIndex = 0;
   private dimorphFeedback = '';
   private dimorphFeedbackKind: 'ok' | 'err' | '' = '';
 
   // Stage 4: Clinical Vignettes state
   private activeCaseIndex = 0;
+  private caseSubStep: 'vignette' | 'diagnose' = 'vignette';
   private solvedCases = new Set<number>();
   private clueRevealed = new Set<number>();
   private caseFeedback = '';
@@ -89,13 +92,16 @@ export class Room5SystemicModal {
     this.mapFeedbackKind = '';
     this.pathPlaced = { 1: null, 2: null, 3: null, 4: null };
     this.selectedPathCard = null;
+    this.pathSubStep = 0;
     this.pathFeedback = '';
     this.pathFeedbackKind = '';
     this.dimorphPaired = {};
     this.selectedHostCard = null;
+    this.dimorphIndex = 0;
     this.dimorphFeedback = '';
     this.dimorphFeedbackKind = '';
     this.activeCaseIndex = 0;
+    this.caseSubStep = 'vignette';
     this.solvedCases.clear();
     this.clueRevealed.clear();
     this.caseFeedback = '';
@@ -158,7 +164,12 @@ export class Room5SystemicModal {
     return this.solvedCases.size >= CLINICAL_VIGNETTES.length;
   }
 
+  private areAllStagesDone(): boolean {
+    return this.isStage1Done() && this.isStage2Done() && this.isStage3Done() && this.isStage4Done();
+  }
+
   private triggerFinalCompletion(): void {
+    if (!this.areAllStagesDone()) return;
     this.stage = 'complete';
     if (!this.completedAwarded) {
       this.completedAwarded = true;
@@ -180,11 +191,11 @@ export class Room5SystemicModal {
     const s3Done = this.isStage3Done();
     const s4Done = this.isStage4Done();
 
-    const pills: Array<{ num: 1 | 2 | 3 | 4; label: string; done: boolean }> = [
-      { num: 1, label: '1. ENDEMIC MAP', done: s1Done },
-      { num: 2, label: '2. PATHOGENESIS', done: s2Done },
-      { num: 3, label: '3. DIMORPHISM', done: s3Done },
-      { num: 4, label: '4. CASE VIGNETTES', done: s4Done },
+    const pills: Array<{ num: 1 | 2 | 3 | 4; label: string; mobileLabel: string; done: boolean }> = [
+      { num: 1, label: '1. ENDEMIC MAP', mobileLabel: '1. Map', done: s1Done },
+      { num: 2, label: '2. PATHOGENESIS', mobileLabel: '2. Path', done: s2Done },
+      { num: 3, label: '3. DIMORPHISM', mobileLabel: '3. Dimorph', done: s3Done },
+      { num: 4, label: '4. CASE VIGNETTES', mobileLabel: '4. Cases', done: s4Done },
     ];
 
     const pillsHtml = pills
@@ -192,8 +203,9 @@ export class Room5SystemicModal {
         const active = this.stage === p.num;
         return `
           <button type="button" class="r5-stage-pill ${active ? 'active' : ''} ${p.done ? 'done' : ''}" data-stage="${p.num}">
-            <span class="r5-pill-check">${p.done ? '✓' : '•'}</span>
-            <span>${p.label}</span>
+            <span class="r5-pill-check" aria-hidden="true">${p.done ? '✓' : '•'}</span>
+            <span class="r5-desktop-lbl">${p.label}</span>
+            <span class="r5-mobile-lbl">${p.mobileLabel}</span>
           </button>
         `;
       })
@@ -206,29 +218,152 @@ export class Room5SystemicModal {
     else if (this.stage === 4) bodyHtml = this.renderStage4();
     else bodyHtml = this.renderComplete();
 
+    const footerHtml = this.renderMobileFooter();
+
     this.overlayEl.innerHTML = `
       <div class="r5-modal-shell" role="dialog" aria-modal="true" aria-label="Systemic Mycoses Lab">
         <header class="r5-topbar">
           <div class="r5-title-wrap">
             <h1 class="r5-pixel-title">SYSTEMIC MYCOSES LAB</h1>
-            <span class="r5-room-sub">Canopy Lookout • Global Epidemiology &amp; Thermal Dimorphism</span>
+            <span class="r5-room-sub">
+              <span class="r5-desktop-lbl">Canopy Lookout • Global Epidemiology &amp; Thermal Dimorphism</span>
+              <span class="r5-mobile-lbl">Canopy Lookout</span>
+            </span>
           </div>
           <nav class="r5-stage-pills" aria-label="Systemic Mycoses Lab stages">
             ${pillsHtml}
           </nav>
           <div class="r5-top-actions">
-            <button type="button" class="r5-ctrl-btn ${this.showThai ? 'active' : ''}" id="r5-toggle-th">TH Hint / ไทย</button>
-            <button type="button" class="r5-ctrl-btn" id="r5-toggle-sound">${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}</button>
-            <button type="button" class="r5-ctrl-btn r5-exit-btn" id="r5-exit">EXIT (ESC)</button>
+            <button type="button" class="r5-ctrl-btn r5-th-btn ${this.showThai ? 'active' : ''}" id="r5-toggle-th">TH Hint / ไทย</button>
+            <button type="button" class="r5-ctrl-btn" id="r5-toggle-sound">
+              <span class="r5-desktop-lbl">${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}</span>
+              <span class="r5-mobile-lbl">${this.isMuted ? 'MUTE' : 'SOUND'}</span>
+            </button>
+            <button type="button" class="r5-ctrl-btn r5-exit-btn" id="r5-exit">
+              <span class="r5-desktop-lbl">EXIT (ESC)</span>
+              <span class="r5-mobile-lbl">EXIT</span>
+            </button>
           </div>
         </header>
         <main class="r5-body">
           ${bodyHtml}
         </main>
+        ${footerHtml}
       </div>
     `;
 
     this.bindEvents();
+  }
+
+  private renderMobileFooter(): string {
+    if (this.stage === 'complete') {
+      return `
+        <footer class="r5-mobile-footer" aria-label="Lab completion controls">
+          <button type="button" class="r5-m-foot-btn r5-m-foot-secondary" id="r5-m-prev">← Review</button>
+          <button type="button" class="r5-m-foot-btn r5-m-foot-primary" id="r5-m-next">Return to Treehouse</button>
+        </footer>
+      `;
+    }
+
+    let prevLabel = '← Prev';
+    let prevDisabled = false;
+    let checkLabel = 'Check';
+    let checkAccent = false;
+    let nextLabel = 'Next →';
+    let nextAccent = false;
+
+    const allStagesReady = this.areAllStagesDone();
+
+    if (this.stage === 1) {
+      const doneCount = SYSTEMIC_PATHOGENS.filter((p) => this.mapPlaced[p.id]).length;
+      prevDisabled = true;
+      checkLabel = doneCount === 4 ? '✓ 4/4 Mapped' : `Check (${doneCount}/4)`;
+      if (allStagesReady) {
+        nextLabel = 'Finish ✓';
+        nextAccent = true;
+      } else {
+        nextLabel = '2. Path →';
+        nextAccent = doneCount === 4;
+      }
+    } else if (this.stage === 2) {
+      const placedCount = [1, 2, 3, 4].filter((n) => this.pathPlaced[n] === n).length;
+      const part1Done = this.pathPlaced[1] === 1 && this.pathPlaced[2] === 2;
+      const part2Done = this.pathPlaced[3] === 3 && this.pathPlaced[4] === 4;
+      prevLabel = this.pathSubStep === 1 ? '← Part 1/2' : '← Map';
+      checkLabel = placedCount === 4 ? '✓ 4/4 Placed' : `Check (${placedCount}/4)`;
+      if (allStagesReady && this.pathSubStep === 1) {
+        nextLabel = 'Finish ✓';
+        nextAccent = true;
+      } else if (this.pathSubStep === 0) {
+        nextLabel = 'Part 2/2 →';
+        nextAccent = part1Done;
+      } else {
+        nextLabel = '3. Dimorph →';
+        nextAccent = part2Done;
+      }
+    } else if (this.stage === 3) {
+      const pairedCount = SYSTEMIC_PATHOGENS.filter((p) => this.dimorphPaired[p.id]).length;
+      const currentPathogen = SYSTEMIC_PATHOGENS[this.dimorphIndex];
+      const currentPaired = Boolean(this.dimorphPaired[currentPathogen.id]);
+      prevLabel = this.dimorphIndex > 0 ? `← Pair ${this.dimorphIndex}/4` : '← Path';
+      if (this.selectedHostCard && !currentPaired) {
+        checkLabel = 'Pair ✓';
+        checkAccent = true;
+      } else {
+        checkLabel = pairedCount === 4 ? '✓ 4/4 Paired' : `Check (${pairedCount}/4)`;
+      }
+      if (allStagesReady && this.dimorphIndex === SYSTEMIC_PATHOGENS.length - 1) {
+        nextLabel = 'Finish ✓';
+        nextAccent = true;
+      } else if (this.dimorphIndex < SYSTEMIC_PATHOGENS.length - 1) {
+        nextLabel = `Pair ${this.dimorphIndex + 2}/4 →`;
+        nextAccent = currentPaired;
+      } else {
+        nextLabel = '4. Cases →';
+        nextAccent = pairedCount === 4;
+      }
+    } else if (this.stage === 4) {
+      const isSolved = this.solvedCases.has(this.activeCaseIndex);
+      const nextUnsolvedIdx = CLINICAL_VIGNETTES.findIndex((_, i) => !this.solvedCases.has(i));
+
+      if (this.caseSubStep === 'vignette') {
+        prevLabel = this.activeCaseIndex > 0 ? `← Case ${this.activeCaseIndex}` : '← Dimorph';
+        checkLabel = isSolved ? 'View Answer' : 'Diagnose →';
+        checkAccent = !isSolved;
+        if (allStagesReady) {
+          nextLabel = 'Finish ✓';
+          nextAccent = true;
+        } else if (this.activeCaseIndex < CLINICAL_VIGNETTES.length - 1) {
+          nextLabel = `Case ${this.activeCaseIndex + 2} →`;
+          nextAccent = isSolved;
+        } else {
+          nextLabel = 'Diagnose →';
+          nextAccent = !isSolved;
+        }
+      } else {
+        prevLabel = '← Vignette';
+        checkLabel = isSolved ? '✓ Solved' : `Check (${this.solvedCases.size}/4)`;
+        if (allStagesReady) {
+          nextLabel = 'Finish ✓';
+          nextAccent = true;
+        } else if (nextUnsolvedIdx !== -1 && isSolved) {
+          nextLabel = `Case ${nextUnsolvedIdx + 1} →`;
+          nextAccent = true;
+        } else if (this.activeCaseIndex < CLINICAL_VIGNETTES.length - 1) {
+          nextLabel = `Case ${this.activeCaseIndex + 2} →`;
+        } else {
+          nextLabel = 'Finish';
+        }
+      }
+    }
+
+    return `
+      <footer class="r5-mobile-footer" aria-label="Stage pager controls">
+        <button type="button" class="r5-m-foot-btn r5-m-foot-secondary" id="r5-m-prev" ${prevDisabled ? 'disabled' : ''}>${prevLabel}</button>
+        <button type="button" class="r5-m-foot-btn ${checkAccent ? 'r5-m-foot-primary' : 'r5-m-foot-check'}" id="r5-m-check">${checkLabel}</button>
+        <button type="button" class="r5-m-foot-btn ${nextAccent ? 'r5-m-foot-primary' : 'r5-m-foot-secondary'}" id="r5-m-next">${nextLabel}</button>
+      </footer>
+    `;
   }
 
   private renderStage1(): string {
@@ -240,11 +375,12 @@ export class Room5SystemicModal {
       leftPct: number;
       topPct: number;
       shortRegion: string;
+      mobileRegion: string;
     }> = [
-      { id: 'histoplasma', leftPct: 77, topPct: 58, shortRegion: 'Thailand / SE Asia + Americas' },
-      { id: 'blastomyces', leftPct: 24, topPct: 28, shortRegion: 'Great Lakes & Ohio–Miss.' },
-      { id: 'coccidioides', leftPct: 16, topPct: 45, shortRegion: 'SW US Desert & N. Mexico' },
-      { id: 'paracoccidioides', leftPct: 29, topPct: 73, shortRegion: 'South & Central America' },
+      { id: 'histoplasma', leftPct: 77, topPct: 58, shortRegion: 'Thailand / SE Asia + Americas', mobileRegion: 'Thailand / SE Asia' },
+      { id: 'blastomyces', leftPct: 24, topPct: 28, shortRegion: 'Great Lakes & Ohio–Miss.', mobileRegion: 'Great Lakes' },
+      { id: 'coccidioides', leftPct: 16, topPct: 45, shortRegion: 'SW US Desert & N. Mexico', mobileRegion: 'SW US Desert' },
+      { id: 'paracoccidioides', leftPct: 29, topPct: 73, shortRegion: 'South & Central America', mobileRegion: 'S. America' },
     ];
 
     const hotspotsHtml = hotspots
@@ -255,7 +391,7 @@ export class Room5SystemicModal {
         return `
           <button
             type="button"
-            class="r5-map-hotspot r5-c-${info.colorKey} ${isLocked ? 'locked' : ''} ${canAccept ? 'ready' : ''}"
+            class="r5-map-hotspot r5-hs-${h.id} r5-c-${info.colorKey} ${isLocked ? 'locked' : ''} ${canAccept ? 'ready' : ''}"
             style="left:${h.leftPct}%; top:${h.topPct}%;"
             data-map-drop="${h.id}"
             title="${info.regionLabelEn}"
@@ -263,7 +399,7 @@ export class Room5SystemicModal {
             ${
               isLocked
                 ? `<span class="r5-hs-check">✓</span> <span class="r5-hs-name"><em>${info.shortName}</em></span>`
-                : `<span class="r5-hs-pin">⊕</span> <span class="r5-hs-region">${h.shortRegion}</span>`
+                : `<span class="r5-hs-pin">⊕</span> <span class="r5-hs-region"><span class="r5-desktop-lbl">${h.shortRegion}</span><span class="r5-mobile-lbl">${h.mobileRegion}</span></span>`
             }
           </button>
         `;
@@ -285,8 +421,8 @@ export class Room5SystemicModal {
         >
           <span class="r5-badge-dot" aria-hidden="true">${locked ? '✓' : ''}</span>
           <span class="r5-badge-text">
-            <strong><em>${info.scientificName}</em></strong>
-            <small>${locked ? '✓ Mapped to endemic region' : info.diseaseName}</small>
+            <strong><em><span class="r5-desktop-lbl">${info.scientificName}</span><span class="r5-mobile-lbl">${info.shortName}</span></em></strong>
+            <small>${locked ? '✓ Mapped' : info.diseaseName}</small>
           </span>
         </button>
       `;
@@ -305,10 +441,11 @@ export class Room5SystemicModal {
       `
       : `
         <div class="r5-ecology-note r5-eco-idle">
-          <strong>How to play:</strong> Drag a pathogen badge onto its matching endemic hotspot on the world map — or click a badge, then click a hotspot. Pay special attention to <strong>Thailand / SE Asia</strong>!
+          <span class="r5-desktop-lbl"><strong>How to play:</strong> Drag a pathogen badge onto its matching endemic hotspot on the world map — or click a badge, then click a hotspot. Pay special attention to <strong>Thailand / SE Asia</strong>!</span>
+          <span class="r5-mobile-lbl"><strong>Tap to match:</strong> Tap a pathogen chip above, then tap its hotspot on the map. Watch for <strong>Thailand / SE Asia</strong>!</span>
           ${
             this.showThai
-              ? `<p class="r5-th-line">🇹🇭 ลากหรือคลิกเลือกเชื้อราประจำถิ่นแล้ววางลงบนพื้นที่ระบาดบนแผนที่โลก (สังเกตประเทศไทยสำหรับ Histoplasma!)</p>`
+              ? `<p class="r5-th-line">🇹🇭 แตะเลือกเชื้อราประจำถิ่นแล้วแตะวางบนพื้นที่ระบาดบนแผนที่โลก (สังเกตประเทศไทยสำหรับ Histoplasma!)</p>`
               : ''
           }
         </div>
@@ -318,13 +455,21 @@ export class Room5SystemicModal {
       <section class="r5-stage-wrap r5-stage1">
         <div class="r5-stage-header-row">
           <div>
-            <h2 class="r5-pixel-sub">STAGE 1: ENDEMIC REGIONS GLOBAL MAP</h2>
-            <p class="r5-lead">Match all 4 systemic dimorphic fungi to their geographic endemic regions (${doneCount}/4 mapped).</p>
+            <h2 class="r5-pixel-sub">
+              <span class="r5-desktop-lbl">${allDone ? '✓ ' : ''}STAGE 1: ENDEMIC REGIONS GLOBAL MAP</span>
+              <span class="r5-mobile-lbl">${allDone ? '✓ ' : ''}1. ENDEMIC MAP (${doneCount}/4)</span>
+            </h2>
+            <p class="r5-lead">
+              <span class="r5-desktop-lbl">Match all 4 systemic dimorphic fungi to their geographic endemic regions (${doneCount}/4 mapped).</span>
+              <span class="r5-mobile-lbl">Tap a pathogen chip, then tap its endemic hotspot.</span>
+            </p>
           </div>
           ${
-            allDone
-              ? `<button type="button" class="r5-next-btn" id="r5-goto-stage2">NEXT: PATHOGENESIS →</button>`
-              : ''
+            this.areAllStagesDone()
+              ? `<button type="button" class="r5-next-btn r5-finish-btn r5-desktop-only-btn" id="r5-claim-reward">COMPLETE LAB &amp; REVEAL REWARD →</button>`
+              : allDone
+                ? `<button type="button" class="r5-next-btn r5-desktop-only-btn" id="r5-goto-stage2">NEXT: PATHOGENESIS →</button>`
+                : ''
           }
         </div>
 
@@ -351,6 +496,8 @@ export class Room5SystemicModal {
   private renderStage2(): string {
     const placedCount = [1, 2, 3, 4].filter((n) => this.pathPlaced[n] === n).length;
     const allDone = placedCount === 4;
+    const part1Done = this.pathPlaced[1] === 1 && this.pathPlaced[2] === 2;
+    const part2Done = this.pathPlaced[3] === 3 && this.pathPlaced[4] === 4;
 
     const renderSlot = (slotNum: 1 | 2 | 3 | 4): string => {
       const placedStepNum = this.pathPlaced[slotNum];
@@ -374,7 +521,8 @@ export class Room5SystemicModal {
               `
               : `
                 <div class="r5-slot-placeholder">
-                  ${canDrop ? 'Click here to place selected step' : `Drop or click to place Step ${slotNum}`}
+                  <span class="r5-desktop-lbl">${canDrop ? 'Click here to place selected step' : `Drop or click to place Step ${slotNum}`}</span>
+                  <span class="r5-mobile-lbl">${canDrop ? 'Tap here to place' : `Tap card, then Step ${slotNum}`}</span>
                 </div>
               `
           }
@@ -408,8 +556,14 @@ export class Room5SystemicModal {
       <section class="r5-stage-wrap r5-stage2">
         <div class="r5-stage-header-row">
           <div>
-            <h2 class="r5-pixel-sub">STAGE 2: SYSTEMIC INFECTION &amp; PATHOGENESIS</h2>
-            <p class="r5-lead">Order the 4 sequential stages of systemic fungal infection from environmental mold to dissemination (${placedCount}/4 placed).</p>
+            <h2 class="r5-pixel-sub">
+              <span class="r5-desktop-lbl">STAGE 2: SYSTEMIC INFECTION &amp; PATHOGENESIS</span>
+              <span class="r5-mobile-lbl">2. PATHOGENESIS (${placedCount}/4)</span>
+            </h2>
+            <p class="r5-lead">
+              <span class="r5-desktop-lbl">Order the 4 sequential stages of systemic fungal infection from environmental mold to dissemination (${placedCount}/4 placed).</span>
+              <span class="r5-mobile-lbl">Tap a card below, then tap its numbered step slot.</span>
+            </p>
             ${
               this.showThai
                 ? `<p class="r5-th-line">🇹🇭 เรียงลำดับขั้นตอนการติดเชื้อราแบบแพร่กระจายทั้ง 4 ขั้นตอน จากสปอร์ในดินจนถึงการแพร่กระจายในร่างกาย</p>`
@@ -418,15 +572,24 @@ export class Room5SystemicModal {
           </div>
           ${
             allDone
-              ? `<button type="button" class="r5-next-btn" id="r5-goto-stage3">NEXT: DIMORPHISM PAIRING →</button>`
+              ? `<button type="button" class="r5-next-btn r5-desktop-only-btn" id="r5-goto-stage3">NEXT: DIMORPHISM PAIRING →</button>`
               : ''
           }
+        </div>
+
+        <div class="r5-m-substep-bar" role="tablist" aria-label="Pathogenesis sub-steps">
+          <button type="button" class="r5-m-substep-pill ${this.pathSubStep === 0 ? 'active' : ''} ${part1Done ? 'done' : ''}" data-path-substep="0">
+            ${part1Done ? '✓ ' : ''}1/2: Aerosol → Inhalation
+          </button>
+          <button type="button" class="r5-m-substep-pill ${this.pathSubStep === 1 ? 'active' : ''} ${part2Done ? 'done' : ''}" data-path-substep="1">
+            ${part2Done ? '✓ ' : ''}2/2: 37°C Switch → Spread
+          </button>
         </div>
 
         ${this.pathFeedback ? `<div class="r5-feedback ${this.pathFeedbackKind}">${this.pathFeedback}</div>` : ''}
 
         <div class="r5-path-board">
-          <div class="r5-path-col r5-path-col-left">
+          <div class="r5-path-col r5-path-col-left ${this.pathSubStep === 0 ? 'r5-m-active-col' : 'r5-m-inactive-col'}">
             ${renderSlot(1)}
             <div class="r5-flow-arrow-v" aria-hidden="true">↓</div>
             ${renderSlot(2)}
@@ -442,7 +605,7 @@ export class Room5SystemicModal {
             </div>
           </div>
 
-          <div class="r5-path-col r5-path-col-right">
+          <div class="r5-path-col r5-path-col-right ${this.pathSubStep === 1 ? 'r5-m-active-col' : 'r5-m-inactive-col'}">
             ${renderSlot(3)}
             <div class="r5-flow-arrow-v" aria-hidden="true">↓</div>
             ${renderSlot(4)}
@@ -450,7 +613,8 @@ export class Room5SystemicModal {
         </div>
 
         <div class="r5-path-tray-label">
-          ${allDone ? '✓ Complete Pathogenesis Pathway Verified (25°C Mold → 37°C Systemic Disease)!' : 'Shuffled Pathogenesis Cards — Drag or Click to Select, then Click a Numbered Slot:'}
+          <span class="r5-desktop-lbl">${allDone ? '✓ Complete Pathogenesis Pathway Verified (25°C Mold → 37°C Systemic Disease)!' : 'Shuffled Pathogenesis Cards — Drag or Click to Select, then Click a Numbered Slot:'}</span>
+          <span class="r5-mobile-lbl">${allDone ? '✓ All 4 pathogenesis steps verified!' : `Card Bank — Tap to select, then tap Step ${this.pathSubStep === 0 ? '1 or 2' : '3 or 4'}:`}</span>
         </div>
         <div class="r5-path-tray">
           ${cardsHtml}
@@ -463,11 +627,21 @@ export class Room5SystemicModal {
     const pairedCount = SYSTEMIC_PATHOGENS.filter((p) => this.dimorphPaired[p.id]).length;
     const allDone = pairedCount === SYSTEMIC_PATHOGENS.length;
 
-    const moldRowsHtml = SYSTEMIC_PATHOGENS.map((p) => {
+    const pairPagerHtml = SYSTEMIC_PATHOGENS.map((p, idx) => {
+      const paired = Boolean(this.dimorphPaired[p.id]);
+      const active = idx === this.dimorphIndex;
+      return `
+        <button type="button" class="r5-m-substep-pill ${active ? 'active' : ''} ${paired ? 'done' : ''}" data-dimorph-idx="${idx}">
+          ${paired ? '✓ ' : ''}${idx + 1}/4
+        </button>
+      `;
+    }).join('');
+
+    const moldRowsHtml = SYSTEMIC_PATHOGENS.map((p, idx) => {
       const isPaired = Boolean(this.dimorphPaired[p.id]);
       const canAccept = Boolean(this.selectedHostCard) && !isPaired;
       return `
-        <div class="r5-dimorph-row r5-c-${p.colorKey} ${isPaired ? 'paired' : ''}">
+        <div class="r5-dimorph-row r5-c-${p.colorKey} ${isPaired ? 'paired' : ''} ${idx === this.dimorphIndex ? 'r5-m-active-row' : 'r5-m-inactive-row'}">
           <div class="r5-mold-side">
             <div class="r5-phase-pill r5-pill-25">25°C MOLD</div>
             <div class="r5-dimorph-art">${renderDimorphismIllustration(p.id, '25c')}</div>
@@ -502,8 +676,9 @@ export class Room5SystemicModal {
                 `
                 : `
                   <div class="r5-drop-prompt">
-                    <strong>37°C Host Form Slot</strong>
-                    <span>${canAccept ? 'Click here to pair selected 37°C form' : 'Drop matching 37°C card here'}</span>
+                    <strong>37°C Host Slot</strong>
+                    <span class="r5-desktop-lbl">${canAccept ? 'Click here to pair selected 37°C form' : 'Drop matching 37°C card here'}</span>
+                    <span class="r5-mobile-lbl">${canAccept ? 'Tap here to pair!' : 'Tap a 37°C card below, then tap here'}</span>
                   </div>
                 `
             }
@@ -524,7 +699,7 @@ export class Room5SystemicModal {
           data-host-card="${id}"
           ${used ? 'disabled' : ''}
         >
-          <div class="r5-phase-pill r5-pill-37">37°C HOST TISSUE</div>
+          <div class="r5-phase-pill r5-pill-37">37°C HOST</div>
           <div class="r5-dimorph-art">${renderDimorphismIllustration(id, '37c')}</div>
           <div class="r5-host-clue">${p.hostClueNoNameEn}</div>
           ${this.showThai ? `<div class="r5-th-mini">🇹🇭 ${p.hostClueNoNameTh}</div>` : ''}
@@ -536,14 +711,24 @@ export class Room5SystemicModal {
       <section class="r5-stage-wrap r5-stage3">
         <div class="r5-stage-header-row">
           <div>
-            <h2 class="r5-pixel-sub">STAGE 3: THERMAL DIMORPHISM PAIRING (25°C ⇄ 37°C)</h2>
-            <p class="r5-lead">"Mold in the Cold (25°C), Yeast/Spherule in the Heat (37°C)" — Pair each 37°C host form with its matching 25°C mold (${pairedCount}/4 paired).</p>
+            <h2 class="r5-pixel-sub">
+              <span class="r5-desktop-lbl">STAGE 3: THERMAL DIMORPHISM PAIRING (25°C ⇄ 37°C)</span>
+              <span class="r5-mobile-lbl">3. DIMORPHISM (${pairedCount}/4)</span>
+            </h2>
+            <p class="r5-lead">
+              <span class="r5-desktop-lbl">"Mold in the Cold (25°C), Yeast/Spherule in the Heat (37°C)" — Pair each 37°C host form with its matching 25°C mold (${pairedCount}/4 paired).</span>
+              <span class="r5-mobile-lbl">Tap a 37°C card below, then tap the 37°C Host slot.</span>
+            </p>
           </div>
           ${
             allDone
-              ? `<button type="button" class="r5-next-btn" id="r5-goto-stage4">NEXT: CLINICAL CASES →</button>`
+              ? `<button type="button" class="r5-next-btn r5-desktop-only-btn" id="r5-goto-stage4">NEXT: CLINICAL CASES →</button>`
               : ''
           }
+        </div>
+
+        <div class="r5-m-substep-bar r5-m-pair-pager" role="tablist" aria-label="Dimorphism pairs">
+          ${pairPagerHtml}
         </div>
 
         ${this.dimorphFeedback ? `<div class="r5-feedback ${this.dimorphFeedbackKind}">${this.dimorphFeedback}</div>` : ''}
@@ -553,7 +738,10 @@ export class Room5SystemicModal {
             ${moldRowsHtml}
           </div>
           <aside class="r5-host-pool">
-            <div class="r5-pool-title">37°C Host Forms (Drag or Click)</div>
+            <div class="r5-pool-title">
+              <span class="r5-desktop-lbl">37°C Host Forms (Drag or Click)</span>
+              <span class="r5-mobile-lbl">37°C Host Forms (Tap to Select)</span>
+            </div>
             <div class="r5-host-pool-grid">
               ${hostPoolHtml}
             </div>
@@ -611,13 +799,19 @@ export class Room5SystemicModal {
       <section class="r5-stage-wrap r5-stage4">
         <div class="r5-stage-header-row">
           <div>
-            <h2 class="r5-pixel-sub">STAGE 4: CLINICAL CASE VIGNETTES (${this.solvedCases.size}/4)</h2>
-            <p class="r5-lead">Diagnose all 4 systemic mycosis patients using geographic exposure, clinical syndrome, and tissue microscopy.</p>
+            <h2 class="r5-pixel-sub">
+              <span class="r5-desktop-lbl">STAGE 4: CLINICAL CASE VIGNETTES (${this.solvedCases.size}/4)</span>
+              <span class="r5-mobile-lbl">4. CASES (${this.solvedCases.size}/4)</span>
+            </h2>
+            <p class="r5-lead">
+              <span class="r5-desktop-lbl">Diagnose all 4 systemic mycosis patients using geographic exposure, clinical syndrome, and tissue microscopy.</span>
+              <span class="r5-mobile-lbl">${this.caseSubStep === 'vignette' ? 'Read the vignette, then tap Diagnose →' : 'Select the matching systemic fungal pathogen.'}</span>
+            </p>
           </div>
           <div class="r5-case-tabs">${caseTabsHtml}</div>
         </div>
 
-        <div class="r5-case-card">
+        <div class="r5-case-card r5-m-case-${this.caseSubStep}">
           <div class="r5-case-top">
             <h3 class="r5-case-title">${v.titleEn}</h3>
             <span class="r5-case-loc">📍 ${v.locationTag}</span>
@@ -643,6 +837,9 @@ export class Room5SystemicModal {
           <div class="r5-clue-bar">
             <button type="button" class="r5-clue-btn" id="r5-toggle-clue">
               ${clueShown ? 'Hide Clue' : 'Show Clue'}
+            </button>
+            <button type="button" class="r5-m-diagnose-btn" id="r5-m-open-diagnose">
+              ${isSolved ? 'View Answer →' : 'Diagnose →'}
             </button>
             ${
               clueShown
@@ -754,6 +951,12 @@ export class Room5SystemicModal {
       this.cb.onPlaySfx('chime');
       this.render();
     });
+    if (this.stage !== 4) {
+      this.overlayEl.querySelector('#r5-claim-reward')?.addEventListener('click', () => {
+        this.triggerFinalCompletion();
+        this.render();
+      });
+    }
 
     // Stage 1: Endemic Map drag-and-drop + click-to-select/place
     if (this.stage === 1) {
@@ -810,6 +1013,18 @@ export class Room5SystemicModal {
 
     // Stage 2: Pathogenesis order drag-and-drop + click-to-select/place
     if (this.stage === 2) {
+      this.overlayEl.querySelectorAll<HTMLElement>('[data-path-substep]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sub = Number(btn.dataset.pathSubstep) as 0 | 1;
+          if (this.pathSubStep !== sub) {
+            this.pathSubStep = sub;
+            this.pathFeedback = '';
+            this.cb.onPlaySfx('drop');
+            this.render();
+          }
+        });
+      });
+
       this.overlayEl.querySelectorAll<HTMLElement>('[data-path-card]').forEach((el) => {
         const stepNum = Number(el.dataset.pathCard);
         el.addEventListener('click', () => {
@@ -860,6 +1075,18 @@ export class Room5SystemicModal {
 
     // Stage 3: Dimorphism pairing drag-and-drop + click-to-select/place
     if (this.stage === 3) {
+      this.overlayEl.querySelectorAll<HTMLElement>('[data-dimorph-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.dimorphIdx);
+          if (idx >= 0 && idx < SYSTEMIC_PATHOGENS.length && this.dimorphIndex !== idx) {
+            this.dimorphIndex = idx;
+            this.dimorphFeedback = '';
+            this.cb.onPlaySfx('drop');
+            this.render();
+          }
+        });
+      });
+
       this.overlayEl.querySelectorAll<HTMLElement>('[data-host-card]').forEach((el) => {
         const hostId = el.dataset.hostCard as SystemicPathogenId;
         el.addEventListener('click', () => {
@@ -915,10 +1142,18 @@ export class Room5SystemicModal {
       this.overlayEl.querySelectorAll<HTMLElement>('[data-case-idx]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.activeCaseIndex = Number(btn.dataset.caseIdx);
+          this.caseSubStep = 'vignette';
           this.caseFeedback = '';
           this.cb.onPlaySfx('drop');
           this.render();
         });
+      });
+
+      this.overlayEl.querySelector('#r5-m-open-diagnose')?.addEventListener('click', () => {
+        this.caseSubStep = 'diagnose';
+        this.caseFeedback = '';
+        this.cb.onPlaySfx('drop');
+        this.render();
       });
 
       this.overlayEl.querySelector('#r5-toggle-clue')?.addEventListener('click', () => {
@@ -942,7 +1177,7 @@ export class Room5SystemicModal {
             this.caseFeedbackKind = 'ok';
             this.cb.onPlaySfx('chime', 1.15);
           } else {
-            this.caseFeedback = `Not quite — review the geographic exposure and 37°C microscopy finding (or click "Show Clue").`;
+            this.caseFeedback = `Not quite — review the geographic exposure and 37°C microscopy finding (or tap "Show Clue").`;
             this.caseFeedbackKind = 'err';
             this.cb.onPlaySfx('wrong_choice');
           }
@@ -953,6 +1188,7 @@ export class Room5SystemicModal {
       this.overlayEl.querySelector<HTMLElement>('#r5-next-case')?.addEventListener('click', (e) => {
         const nextIdx = Number((e.currentTarget as HTMLElement).dataset.nextCase);
         this.activeCaseIndex = nextIdx;
+        this.caseSubStep = 'vignette';
         this.caseFeedback = '';
         this.cb.onPlaySfx('drop');
         this.render();
@@ -975,5 +1211,180 @@ export class Room5SystemicModal {
         this.render();
       });
     }
+
+    // Mobile Bottom Zone pinned controls (Prev / Check / Next)
+    this.overlayEl.querySelector('#r5-m-prev')?.addEventListener('click', () => {
+      this.cb.onPlaySfx('drop');
+      if (this.stage === 'complete') {
+        this.stage = 1;
+      } else if (this.stage === 2) {
+        if (this.pathSubStep === 1) this.pathSubStep = 0;
+        else this.stage = 1;
+      } else if (this.stage === 3) {
+        if (this.dimorphIndex > 0) this.dimorphIndex--;
+        else this.stage = 2;
+      } else if (this.stage === 4) {
+        if (this.caseSubStep === 'diagnose') {
+          this.caseSubStep = 'vignette';
+        } else if (this.activeCaseIndex > 0) {
+          this.activeCaseIndex--;
+          this.caseSubStep = 'vignette';
+          this.caseFeedback = '';
+        } else {
+          this.stage = 3;
+        }
+      }
+      this.render();
+    });
+
+    this.overlayEl.querySelector('#r5-m-check')?.addEventListener('click', () => {
+      if (this.stage === 1) {
+        const doneCount = SYSTEMIC_PATHOGENS.filter((p) => this.mapPlaced[p.id]).length;
+        if (doneCount === 4) {
+          this.mapFeedback = '✓ All 4 endemic regions verified! Tap 2. Path → to continue.';
+          this.mapFeedbackKind = 'ok';
+          this.cb.onPlaySfx('chime');
+        } else if (this.selectedMapBadge) {
+          this.mapFeedback = `Selected ${PATHOGEN_BY_ID[this.selectedMapBadge].shortName} — now tap its hotspot on the map!`;
+          this.mapFeedbackKind = 'ok';
+          this.cb.onPlaySfx('drop');
+        } else {
+          this.mapFeedback = `${4 - doneCount} region(s) left — tap a pathogen chip, then tap its map hotspot.`;
+          this.mapFeedbackKind = 'err';
+          this.cb.onPlaySfx('drop');
+        }
+        this.render();
+      } else if (this.stage === 2) {
+        const placedCount = [1, 2, 3, 4].filter((n) => this.pathPlaced[n] === n).length;
+        const part1Done = this.pathPlaced[1] === 1 && this.pathPlaced[2] === 2;
+        if (placedCount === 4) {
+          this.pathFeedback = '✓ All 4 pathogenesis steps verified! Tap 3. Dimorph → to continue.';
+          this.pathFeedbackKind = 'ok';
+          this.cb.onPlaySfx('chime');
+        } else if (this.pathSubStep === 0 && part1Done) {
+          this.pathFeedback = '✓ Steps 1–2 complete! Tap Part 2/2 → for Steps 3–4.';
+          this.pathFeedbackKind = 'ok';
+          this.cb.onPlaySfx('chime');
+        } else if (this.selectedPathCard !== null) {
+          this.pathFeedback = `Card selected — now tap Step ${this.pathSubStep === 0 ? '1 or 2' : '3 or 4'} above to place it.`;
+          this.pathFeedbackKind = 'ok';
+          this.cb.onPlaySfx('drop');
+        } else {
+          this.pathFeedback = `Tap a card in the 2×2 bank, then tap Step ${this.pathSubStep === 0 ? '1 or 2' : '3 or 4'}.`;
+          this.pathFeedbackKind = 'err';
+          this.cb.onPlaySfx('drop');
+        }
+        this.render();
+      } else if (this.stage === 3) {
+        const current = SYSTEMIC_PATHOGENS[this.dimorphIndex];
+        const pairedCount = SYSTEMIC_PATHOGENS.filter((p) => this.dimorphPaired[p.id]).length;
+        if (this.selectedHostCard && !this.dimorphPaired[current.id]) {
+          const chosen = this.selectedHostCard;
+          if (chosen === current.id) {
+            this.dimorphPaired[current.id] = true;
+            this.selectedHostCard = null;
+            this.dimorphFeedback = `✓ Paired! ${current.scientificName}: ${current.moldLabelEn} ⇄ ${current.hostLabelEn}.`;
+            this.dimorphFeedbackKind = 'ok';
+            this.cb.onPlaySfx('chime', 1.12);
+          } else {
+            this.dimorphFeedback = `Mismatch — compare the 37°C morphology carefully with ${current.scientificName}.`;
+            this.dimorphFeedbackKind = 'err';
+            this.cb.onPlaySfx('wrong_choice');
+          }
+        } else if (pairedCount === 4) {
+          this.dimorphFeedback = '✓ All 4 dimorphic pairs verified! Tap 4. Cases → to continue.';
+          this.dimorphFeedbackKind = 'ok';
+          this.cb.onPlaySfx('chime');
+        } else if (this.dimorphPaired[current.id]) {
+          this.dimorphFeedback = `✓ ${current.shortName} is paired! Tap Next Pair → to continue.`;
+          this.dimorphFeedbackKind = 'ok';
+          this.cb.onPlaySfx('drop');
+        } else {
+          this.dimorphFeedback = `Tap a 37°C host card below, then tap the 37°C Host slot (or Pair ✓).`;
+          this.dimorphFeedbackKind = 'err';
+          this.cb.onPlaySfx('drop');
+        }
+        this.render();
+      } else if (this.stage === 4) {
+        if (this.caseSubStep === 'vignette') {
+          this.caseSubStep = 'diagnose';
+          this.caseFeedback = '';
+          this.cb.onPlaySfx('drop');
+        } else if (this.solvedCases.has(this.activeCaseIndex)) {
+          this.caseFeedback = `✓ Case ${this.activeCaseIndex + 1} already diagnosed!`;
+          this.caseFeedbackKind = 'ok';
+          this.cb.onPlaySfx('chime');
+        } else {
+          this.caseFeedback = 'Tap one of the 4 fungal pathogens above to submit your diagnosis.';
+          this.caseFeedbackKind = 'err';
+          this.cb.onPlaySfx('drop');
+        }
+        this.render();
+      }
+    });
+
+    this.overlayEl.querySelector('#r5-m-next')?.addEventListener('click', () => {
+      if (this.stage === 'complete') {
+        this.cb.onClose();
+        return;
+      }
+      const allStagesReady = this.areAllStagesDone();
+      if (this.stage === 1) {
+        if (allStagesReady) {
+          this.triggerFinalCompletion();
+        } else {
+          this.stage = 2;
+          this.cb.onPlaySfx('chime');
+        }
+      } else if (this.stage === 2) {
+        if (allStagesReady && this.pathSubStep === 1) {
+          this.triggerFinalCompletion();
+        } else if (this.pathSubStep === 0) {
+          this.pathSubStep = 1;
+          this.pathFeedback = '';
+          this.cb.onPlaySfx('drop');
+        } else {
+          this.stage = 3;
+          this.cb.onPlaySfx('chime');
+        }
+      } else if (this.stage === 3) {
+        if (allStagesReady && this.dimorphIndex === SYSTEMIC_PATHOGENS.length - 1) {
+          this.triggerFinalCompletion();
+        } else if (this.dimorphIndex < SYSTEMIC_PATHOGENS.length - 1) {
+          this.dimorphIndex++;
+          this.dimorphFeedback = '';
+          this.cb.onPlaySfx('drop');
+        } else {
+          this.stage = 4;
+          this.cb.onPlaySfx('chime');
+        }
+      } else if (this.stage === 4) {
+        const isSolved = this.solvedCases.has(this.activeCaseIndex);
+        const nextUnsolvedIdx = CLINICAL_VIGNETTES.findIndex((_, i) => !this.solvedCases.has(i));
+
+        if (allStagesReady) {
+          this.triggerFinalCompletion();
+        } else if (this.caseSubStep === 'vignette' && !isSolved && this.activeCaseIndex === CLINICAL_VIGNETTES.length - 1) {
+          this.caseSubStep = 'diagnose';
+          this.caseFeedback = '';
+          this.cb.onPlaySfx('drop');
+        } else if (this.caseSubStep === 'diagnose' && isSolved && nextUnsolvedIdx !== -1) {
+          this.activeCaseIndex = nextUnsolvedIdx;
+          this.caseSubStep = 'vignette';
+          this.caseFeedback = '';
+          this.cb.onPlaySfx('drop');
+        } else if (this.activeCaseIndex < CLINICAL_VIGNETTES.length - 1) {
+          this.activeCaseIndex++;
+          this.caseSubStep = 'vignette';
+          this.caseFeedback = '';
+          this.cb.onPlaySfx('drop');
+        } else {
+          this.caseFeedback = 'Finish all 4 stages (1. Map, 2. Path, 3. Dimorph, and 4. Cases) to complete the lab and reveal your reward!';
+          this.caseFeedbackKind = 'err';
+          this.cb.onPlaySfx('wrong_choice');
+        }
+      }
+      this.render();
+    });
   }
 }

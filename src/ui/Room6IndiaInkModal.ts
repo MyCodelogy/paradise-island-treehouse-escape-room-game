@@ -45,8 +45,18 @@ export class Room6IndiaInkModal {
   private step3ClueOpen = false;
   private completionNotified = false;
 
+  // Mobile portrait (< 768px) paged view & optical controls state
+  private mobileCaseOpen = false;
+  private mobileScopeTab: 'scope' | 'halo' = 'scope';
+  private opticsFocus = 100;
+  private opticsContrast = 100;
+
   constructor(cb: Room6IndiaInkCallbacks) {
     this.cb = cb;
+  }
+
+  private isMobileViewport(): boolean {
+    return typeof window !== 'undefined' && window.innerWidth < 768;
   }
 
   public isCompleted(): boolean {
@@ -70,6 +80,10 @@ export class Room6IndiaInkModal {
     this.organismFeedbackKind = '';
     this.step3ClueOpen = false;
     this.completionNotified = false;
+    this.mobileCaseOpen = this.isMobileViewport();
+    this.mobileScopeTab = 'scope';
+    this.opticsFocus = 100;
+    this.opticsContrast = 100;
   }
 
   public open(mountRoot: HTMLElement, isMuted: boolean): void {
@@ -77,6 +91,9 @@ export class Room6IndiaInkModal {
     this.isMuted = isMuted;
     if (this.organismSolved) {
       this.step = 'complete';
+      this.mobileCaseOpen = false;
+    } else {
+      this.mobileCaseOpen = this.isMobileViewport();
     }
     this.render();
   }
@@ -106,6 +123,7 @@ export class Room6IndiaInkModal {
     this.haloSolved = true;
     this.organismSolved = true;
     this.step = 'complete';
+    this.mobileCaseOpen = false;
     if (!this.completionNotified) {
       this.completionNotified = true;
       this.cb.onStationAComplete(250);
@@ -136,9 +154,24 @@ export class Room6IndiaInkModal {
     const step1Done = this.inkApplied;
     const step2Done = this.isStep2Done();
     const step3Done = this.organismSolved;
+    const mobileNextCaseLabel =
+      this.step === 1
+        ? 'Next: Prep Slide →'
+        : this.step === 2
+          ? 'Next: Microscope →'
+          : 'Next: Organism ID →';
 
     backdrop.innerHTML = `
-      <div class="r6a-panel" role="dialog" aria-modal="true" aria-label="${c.modalTitle}">
+      <div
+        class="r6a-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="${c.modalTitle}"
+        data-mobile-case="${this.mobileCaseOpen ? 'open' : 'closed'}"
+        data-mobile-step="${this.step}"
+        data-mobile-scope-tab="${this.mobileScopeTab}"
+        data-organism-solved="${this.organismSolved ? 'true' : 'false'}"
+      >
         <header class="r6a-header">
           <div class="r6a-header-left">
             <span class="r6a-room-pill">${c.roomBadge}</span>
@@ -150,23 +183,35 @@ export class Room6IndiaInkModal {
               <button type="button" class="r6a-mode-btn ${this.difficulty === 'expert' ? 'active' : ''}" data-diff="expert">EXPERT</button>
             </div>
             <button type="button" class="r6a-util-btn r6a-th-btn ${this.showThai ? 'active' : ''}" data-action="toggle-th">TH Hint / ไทย</button>
-            <button type="button" class="r6a-util-btn" data-action="toggle-sound">${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}</button>
-            <button type="button" class="r6a-close-btn" data-action="close">EXIT (ESC)</button>
+            <button type="button" class="r6a-util-btn" data-action="toggle-sound">
+              <span class="r6a-step-text-desktop">${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}</span>
+              <span class="r6a-step-text-mobile">${this.isMuted ? 'SFX OFF' : 'SFX ON'}</span>
+            </button>
+            <button type="button" class="r6a-close-btn" data-action="close">
+              <span class="r6a-step-text-desktop">EXIT (ESC)</span>
+              <span class="r6a-step-text-mobile">EXIT</span>
+            </button>
           </div>
         </header>
 
         <nav class="r6a-stepper" aria-label="Lab steps">
-          <button type="button" class="r6a-step-tab ${this.step === 1 ? 'active' : ''} ${step1Done ? 'done' : ''}" data-step="1">
+          <button type="button" class="r6a-step-tab ${!this.mobileCaseOpen && this.step === 1 ? 'active' : ''} ${step1Done ? 'done' : ''}" data-step="1">
             <span class="r6a-step-dot">${step1Done ? '✓' : '1'}</span>
-            <span>${c.step1.tabTitle}</span>
+            <span class="r6a-step-text-desktop">${c.step1.tabTitle}</span>
+            <span class="r6a-step-text-mobile">1. Prep</span>
           </button>
-          <button type="button" class="r6a-step-tab ${this.step === 2 ? 'active' : ''} ${step2Done ? 'done' : ''}" data-step="2" ${!step1Done ? 'disabled' : ''}>
+          <button type="button" class="r6a-step-tab ${!this.mobileCaseOpen && this.step === 2 ? 'active' : ''} ${step2Done ? 'done' : ''}" data-step="2" ${!step1Done ? 'disabled' : ''}>
             <span class="r6a-step-dot">${step2Done ? '✓' : '2'}</span>
-            <span>${c.step2.tabTitle}</span>
+            <span class="r6a-step-text-desktop">${c.step2.tabTitle}</span>
+            <span class="r6a-step-text-mobile">2. Scope</span>
           </button>
-          <button type="button" class="r6a-step-tab ${this.step === 3 || this.step === 'complete' ? 'active' : ''} ${step3Done ? 'done' : ''}" data-step="3" ${!step2Done ? 'disabled' : ''}>
+          <button type="button" class="r6a-step-tab ${!this.mobileCaseOpen && (this.step === 3 || this.step === 'complete') ? 'active' : ''} ${step3Done ? 'done' : ''}" data-step="3" ${!step2Done ? 'disabled' : ''}>
             <span class="r6a-step-dot">${step3Done ? '✓' : '3'}</span>
-            <span>${c.step3.tabTitle}</span>
+            <span class="r6a-step-text-desktop">${c.step3.tabTitle}</span>
+            <span class="r6a-step-text-mobile">3. ID</span>
+          </button>
+          <button type="button" class="r6a-step-tab r6a-mobile-case-pill ${this.mobileCaseOpen ? 'active' : ''}" data-action="toggle-mobile-case" aria-pressed="${this.mobileCaseOpen ? 'true' : 'false'}">
+            <span>Case / Info</span>
           </button>
         </nav>
 
@@ -174,6 +219,14 @@ export class Room6IndiaInkModal {
           <div class="r6a-vignette-badge">${c.vignetteTitle}</div>
           <p class="r6a-vignette-text">${c.vignetteEn}</p>
           ${this.showThai ? `<p class="r6a-th-text">${c.vignetteTh}</p>` : ''}
+          <div class="r6a-mobile-principle">
+            <div class="r6a-vignette-badge">${c.step1.principleTitle}</div>
+            <p class="r6a-copy">${c.step1.principleEn}</p>
+            ${this.showThai ? `<p class="r6a-th-text">${c.step1.principleTh}</p>` : ''}
+          </div>
+          <div class="r6a-mobile-vignette-cta">
+            <button type="button" class="r6a-primary-btn" data-action="close-mobile-case">${mobileNextCaseLabel}</button>
+          </div>
         </section>
 
         <main class="r6a-body">
@@ -246,19 +299,38 @@ export class Room6IndiaInkModal {
                 Haloed Yeasts Found: ${foundCount} / 3
               </span>
             </div>
-            <p class="r6a-copy">${c.step2.slideTaskEn}</p>
-            ${this.showThai ? `<p class="r6a-th-text">${c.step2.slideTaskTh}</p>` : ''}
+            <p class="r6a-copy r6a-scope-copy">${c.step2.slideTaskEn}</p>
+            ${this.showThai ? `<p class="r6a-th-text r6a-scope-th">${c.step2.slideTaskTh}</p>` : ''}
             <div class="r6a-canvas-wrap r6a-scope-wrap">
               <canvas class="r6a-canvas" id="r6a-live-canvas"></canvas>
+            </div>
+            <div class="r6a-mobile-optics-bar" aria-label="Microscope focus and contrast controls">
+              <label class="r6a-optics-ctrl">
+                <span>Focus</span>
+                <input type="range" min="65" max="100" step="1" value="${this.opticsFocus}" data-optics="focus" aria-label="Microscope focus">
+              </label>
+              <label class="r6a-optics-ctrl">
+                <span>Contrast</span>
+                <input type="range" min="80" max="125" step="1" value="${this.opticsContrast}" data-optics="contrast" aria-label="Ink contrast">
+              </label>
             </div>
             ${
               this.slideFeedback
                 ? `<div class="r6a-feedback ${this.slideFeedbackKind}">${this.slideFeedback}</div>`
-                : `<div class="r6a-feedback hint">Click directly on each bright haloed budding yeast cell inside the dark India ink field.</div>`
+                : `<div class="r6a-feedback hint">Tap each bright haloed budding yeast cell inside the dark India ink field.</div>`
             }
+            <div class="r6a-mobile-scope-cta">
+              <button type="button" class="${allFound ? 'r6a-primary-btn' : 'r6a-next-btn'}" data-action="mobile-open-halo">
+                ${this.haloSolved ? 'HALO QUIZ ✓' : allFound ? 'ANSWER HALO QUIZ →' : 'HALO QUIZ →'}
+              </button>
+            </div>
           </div>
 
           <div class="r6a-card r6a-question-card">
+            <div class="r6a-mobile-back-scope">
+              <button type="button" class="r6a-util-btn" data-action="mobile-open-scope">← Back to Scope</button>
+              <span class="r6a-counter-pill ${allFound ? 'done' : ''}">Yeasts: ${foundCount} / 3</span>
+            </div>
             <h2 class="r6a-section-head">${c.step2.heading}</h2>
             <p class="r6a-question-prompt">${c.step2.questionEn}</p>
             ${this.showThai ? `<p class="r6a-th-text">${c.step2.questionTh}</p>` : ''}
@@ -317,7 +389,7 @@ export class Room6IndiaInkModal {
                       !allFound && !this.haloSolved
                         ? 'Find all 3 haloed budding yeasts on the slide AND answer the halo question to continue.'
                         : !allFound
-                          ? 'Great answer! Now click the remaining haloed budding yeast cell(s) on the microscope slide.'
+                          ? 'Great answer! Now tap the remaining haloed budding yeast cell(s) on the microscope slide.'
                           : 'All 3 haloed yeasts spotted! Now select which structure forms the clear halo.'
                     }</div>`
               }
@@ -334,6 +406,12 @@ export class Room6IndiaInkModal {
           <h2 class="r6a-section-head">${c.step3.heading}</h2>
           <p class="r6a-question-prompt">${c.step3.questionEn}</p>
           ${this.showThai ? `<p class="r6a-th-text">${c.step3.questionTh}</p>` : ''}
+
+          ${
+            this.organismSolved
+              ? `<div class="r6a-mobile-solved-chip">✓ Identified: <em>Cryptococcus neoformans / C. gattii</em></div>`
+              : ''
+          }
 
           ${
             this.difficulty === 'beginner' && !this.organismSolved
@@ -430,6 +508,7 @@ export class Room6IndiaInkModal {
     if (!canvasEl) return;
 
     this.canvasCtrl = new Room6IndiaInkCanvas(canvasEl);
+    this.canvasCtrl.setOptics(this.opticsFocus, this.opticsContrast);
     this.canvasCtrl.setMode(this.step === 1 ? 'prep' : 'scope', this.inkApplied, this.foundYeastIds);
     this.canvasCtrl.start();
 
@@ -489,6 +568,18 @@ export class Room6IndiaInkModal {
   }
 
   private bindEvents(backdrop: HTMLElement): void {
+    backdrop.addEventListener('input', (e) => {
+      const target = e.target as HTMLInputElement | null;
+      if (!target || !target.dataset.optics) return;
+      const val = Number(target.value);
+      if (target.dataset.optics === 'focus') {
+        this.opticsFocus = val;
+      } else if (target.dataset.optics === 'contrast') {
+        this.opticsContrast = val;
+      }
+      this.canvasCtrl?.setOptics(this.opticsFocus, this.opticsContrast);
+    });
+
     backdrop.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
@@ -512,6 +603,10 @@ export class Room6IndiaInkModal {
       if (stepBtn && !stepBtn.disabled) {
         const num = Number(stepBtn.dataset.step) as 1 | 2 | 3;
         this.step = num === 3 && this.organismSolved ? 'complete' : num;
+        this.mobileCaseOpen = false;
+        if (num === 2) {
+          this.mobileScopeTab = 'scope';
+        }
         this.cb.onPlaySfx('chime', 1.0);
         this.render();
         return;
@@ -529,14 +624,33 @@ export class Room6IndiaInkModal {
         } else if (action === 'toggle-sound') {
           this.isMuted = this.cb.onToggleMute();
           this.render();
+        } else if (action === 'toggle-mobile-case') {
+          this.mobileCaseOpen = !this.mobileCaseOpen;
+          this.cb.onPlaySfx('chime', 1.05);
+          this.render();
+        } else if (action === 'close-mobile-case') {
+          this.mobileCaseOpen = false;
+          this.cb.onPlaySfx('chime', 1.08);
+          this.render();
+        } else if (action === 'mobile-open-halo') {
+          this.mobileScopeTab = 'halo';
+          this.cb.onPlaySfx('chime', 1.08);
+          this.render();
+        } else if (action === 'mobile-open-scope') {
+          this.mobileScopeTab = 'scope';
+          this.cb.onPlaySfx('chime', 1.04);
+          this.render();
         } else if (action === 'apply-ink') {
           this.applyIndiaInk();
         } else if (action === 'goto-step-2') {
           this.step = 2;
+          this.mobileCaseOpen = false;
+          this.mobileScopeTab = 'scope';
           this.cb.onPlaySfx('coverslip');
           this.render();
         } else if (action === 'goto-step-3') {
           this.step = this.organismSolved ? 'complete' : 3;
+          this.mobileCaseOpen = false;
           this.cb.onPlaySfx('chime', 1.18);
           this.render();
         } else if (action === 'toggle-clue-2') {
@@ -586,6 +700,7 @@ export class Room6IndiaInkModal {
           this.organismWrongId = null;
           this.organismFeedback = '';
           this.step = 'complete';
+          this.mobileCaseOpen = false;
           this.cb.onPlaySfx('lab_victory');
           if (!this.completionNotified) {
             this.completionNotified = true;

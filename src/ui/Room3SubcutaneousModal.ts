@@ -167,6 +167,7 @@ export class Room3SubcutaneousModal {
 
   // Station 2: Rapid Case & Culture Spotter state
   private s2CaseIdx = 0;
+  private s2MobilePage: 0 | 1 | 2 = 0;
   private s2SolvedCases = new Set<number>();
   private s2ClueShown = new Set<number>();
   private s2Feedback = '';
@@ -175,6 +176,7 @@ export class Room3SubcutaneousModal {
 
   // Station 3: Drag-and-Drop Summary Table / Mind Map state
   private s3Placed: Record<string, string> = {}; // slotId -> tileId
+  private s3MobileRowIdx = 0;
   private s3SelectedTileId: string | null = null;
   private s3DraggingTileId: string | null = null;
   private s3ClueShown = false;
@@ -224,6 +226,7 @@ export class Room3SubcutaneousModal {
   private resetStationBState(): void {
     this.lightboxImg = null;
     this.s2CaseIdx = 0;
+    this.s2MobilePage = 0;
     this.s2SolvedCases.clear();
     this.s2ClueShown.clear();
     this.s2Feedback = '';
@@ -231,6 +234,7 @@ export class Room3SubcutaneousModal {
     this.s2WrongId = null;
 
     this.s3Placed = {};
+    this.s3MobileRowIdx = 0;
     this.s3SelectedTileId = null;
     this.s3DraggingTileId = null;
     this.s3ClueShown = false;
@@ -522,6 +526,9 @@ export class Room3SubcutaneousModal {
       this.s2Feedback = this.showThai
         ? `${c.explanation} (${c.explanationTh})`
         : c.explanation;
+      if (window.innerWidth < 768) {
+        this.s2MobilePage = 2;
+      }
       this.cb.onPlaySfx('chime', 1.08);
       this.checkStationCompletion();
     } else {
@@ -570,13 +577,13 @@ export class Room3SubcutaneousModal {
     const aDone = this.stationACompleted;
     const bDone = this.stationBCompleted;
     return `
-      <div class="r3-status-strip" aria-label="Room 3 Station Progress">
-        <span class="r3-status-pill ${aDone ? 'done' : this.activeMode === 'arcade' ? 'active' : ''}" id="r3-status-a">
+      <div class="r3-status-strip" aria-label="Room 3 Station Switcher">
+        <button type="button" class="r3-status-pill ${aDone ? 'done' : this.activeMode === 'arcade' ? 'active' : ''}" id="r3-status-a" data-r3-mode="arcade">
           A: ARCADE ${aDone ? '✓' : '○'}
-        </span>
-        <span class="r3-status-pill ${bDone ? 'done' : this.activeMode === 'bench' ? 'active' : ''}" id="r3-status-b">
+        </button>
+        <button type="button" class="r3-status-pill ${bDone ? 'done' : this.activeMode === 'bench' ? 'active' : ''}" id="r3-status-b" data-r3-mode="bench">
           B: LAB BENCH ${bDone ? '✓' : '○'}
-        </span>
+        </button>
       </div>
     `;
   }
@@ -607,19 +614,37 @@ export class Room3SubcutaneousModal {
       : `
           <nav class="r3-tabs" aria-label="Station B Parts">
             <button type="button" class="r3-tab ${this.station === 2 ? 'active' : ''} ${s2Done ? 'done' : ''}" data-station="2">
-              <span>PART 1: CASE SPOTTER</span>
+              <span class="r3-lbl-full">PART 1: CASE SPOTTER</span>
+              <span class="r3-lbl-short">PART 1</span>
               <span class="r3-tab-count">${this.s2SolvedCases.size}/${STATION2_CASES.length}</span>
             </button>
             <button type="button" class="r3-tab ${this.station === 3 ? 'active' : ''} ${s3Done ? 'done' : ''}" data-station="3">
-              <span>PART 2: SUMMARY MAP</span>
+              <span class="r3-lbl-full">PART 2: SUMMARY MAP</span>
+              <span class="r3-lbl-short">PART 2</span>
               <span class="r3-tab-count">${Object.keys(this.s3Placed).length}/${STATION3_SLOTS.length}</span>
             </button>
           </nav>
           ${this.renderRoom3StatusStrip()}
         `;
 
+    const mobilePartTabsHtml =
+      !isArcade && this.station !== 'complete'
+        ? `
+          <nav class="r3-mobile-part-tabs" aria-label="Station B Parts">
+            <button type="button" class="r3-mpart-tab ${this.station === 2 ? 'active' : ''} ${s2Done ? 'done' : ''}" data-station="2">
+              <span>PART 1: CASES</span>
+              <span class="r3-tab-count">${this.s2SolvedCases.size}/${STATION2_CASES.length}</span>
+            </button>
+            <button type="button" class="r3-mpart-tab ${this.station === 3 ? 'active' : ''} ${s3Done ? 'done' : ''}" data-station="3">
+              <span>PART 2: SUMMARY MAP</span>
+              <span class="r3-tab-count">${Object.keys(this.s3Placed).length}/${STATION3_SLOTS.length}</span>
+            </button>
+          </nav>
+        `
+        : '';
+
     this.overlayEl.innerHTML = `
-      <div class="r3-shell" role="dialog" aria-modal="true" aria-label="${escapeHtml(dialogLabel)}">
+      <div class="r3-shell ${isArcade ? 'r3-mode-arcade' : 'r3-mode-bench'}" role="dialog" aria-modal="true" aria-label="${escapeHtml(dialogLabel)}">
         <header class="r3-topbar">
           <div class="r3-title-block">
             <span class="r3-badge-pixel">${headerBadge}</span>
@@ -629,22 +654,27 @@ export class Room3SubcutaneousModal {
           ${navHtml}
 
           <div class="r3-controls">
-            <button type="button" class="r3-ctrl-btn ${this.difficulty === 'beginner' ? 'active-green' : 'active-brick'}" id="r3-diff-btn" title="Switch Beginner or Expert mode">
-              ${this.difficulty === 'beginner' ? 'BEGINNER' : 'EXPERT'}
-            </button>
-            <button type="button" class="r3-ctrl-btn ${this.showThai ? 'active-green' : ''}" id="r3-th-btn">
-              TH Hint / ไทย
-            </button>
-            <button type="button" class="r3-ctrl-btn ${this.isMuted ? '' : 'active-green'}" id="r3-sound-btn">
-              ${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}
-            </button>
+            <div class="r3-ctrl-toggles">
+              <button type="button" class="r3-ctrl-btn ${this.difficulty === 'beginner' ? 'active-green' : 'active-brick'}" id="r3-diff-btn" title="Switch Beginner or Expert mode">
+                ${this.difficulty === 'beginner' ? 'BEGINNER' : 'EXPERT'}
+              </button>
+              <button type="button" class="r3-ctrl-btn ${this.showThai ? 'active-green' : ''}" id="r3-th-btn">
+                TH Hint / ไทย
+              </button>
+              <button type="button" class="r3-ctrl-btn ${this.isMuted ? '' : 'active-green'}" id="r3-sound-btn">
+                <span class="r3-lbl-full">${this.isMuted ? 'SOUND OFF' : 'SOUND ON'}</span>
+                <span class="r3-lbl-short">${this.isMuted ? 'MUTE' : 'SOUND'}</span>
+              </button>
+            </div>
             <button type="button" class="r3-ctrl-btn exit" id="r3-exit-btn">
-              EXIT (ESC)
+              <span class="r3-lbl-full">EXIT (ESC)</span>
+              <span class="r3-lbl-short">EXIT</span>
             </button>
           </div>
         </header>
 
         <main class="r3-body">
+          ${mobilePartTabsHtml}
           ${this.renderStationBody()}
         </main>
 
@@ -752,23 +782,26 @@ export class Room3SubcutaneousModal {
 
         <div class="r3-card r3-s1-prompt-card">
           <div class="r3-card-kicker">STATION A · MYCOSTRIKE FEATURE SHOOTER (ROUND ${this.s1RoundIdx + 1} OF ${STATION1_ROUNDS.length})</div>
-          <p class="r3-prompt-text">${escapeHtml(round.prompt)}</p>
-          ${this.showThai ? `<p class="r3-th-text">${escapeHtml(round.promptTh)}</p>` : ''}
-
-          <div class="r3-clue-row">
-            ${
-              this.difficulty === 'beginner'
-                ? `<button type="button" class="r3-clue-btn" id="r3-s1-clue-btn">${clueOpen ? 'Hide Clue' : 'Show Clue'}</button>`
-                : `<span class="r3-expert-tag">EXPERT MODE · NO CLUES</span>`
-            }
-            ${
-              clueOpen
-                ? `<div class="r3-clue-box"><strong>Clue:</strong> ${escapeHtml(round.clue)}${
-                    this.showThai ? ` <span class="r3-th-inline">(${escapeHtml(round.clueTh)})</span>` : ''
-                  }</div>`
-                : ''
-            }
+          <div class="r3-s1-prompt-row">
+            <div class="r3-s1-prompt-copy">
+              <p class="r3-prompt-text">${escapeHtml(round.prompt)}</p>
+              ${this.showThai ? `<p class="r3-th-text" lang="th">${escapeHtml(round.promptTh)}</p>` : ''}
+            </div>
+            <div class="r3-clue-row r3-s1-clue-actions">
+              ${
+                this.difficulty === 'beginner'
+                  ? `<button type="button" class="r3-clue-btn" id="r3-s1-clue-btn">${clueOpen ? 'Hide Clue' : 'Show Clue'}</button>`
+                  : `<span class="r3-expert-tag">EXPERT</span>`
+              }
+            </div>
           </div>
+          ${
+            clueOpen
+              ? `<div class="r3-clue-box r3-s1-clue-drawer"><strong>Clue:</strong> ${escapeHtml(round.clue)}${
+                  this.showThai ? ` <span class="r3-th-inline" lang="th">(${escapeHtml(round.clueTh)})</span>` : ''
+                }</div>`
+              : ''
+          }
         </div>
 
         <div class="r3-arcade-arena" id="r3-s1-arena">
@@ -966,8 +999,72 @@ export class Room3SubcutaneousModal {
       })
       .join('');
 
+    const stepLabels = th
+      ? ['1/3 · ภาพและอาการ', '2/3 · เลือกคำตอบ', '3/3 · สรุป/เคสถัดไป']
+      : ['1/3 · SPECIMEN', '2/3 · CHOICES', '3/3 · SUMMARY'];
+    const isLastCase = this.s2CaseIdx >= STATION2_CASES.length - 1;
+    const nextBtnLabel =
+      this.s2MobilePage === 0
+        ? 'Choices →'
+        : this.s2MobilePage === 1
+          ? solved
+            ? 'Summary →'
+            : 'Next →'
+          : !isLastCase
+            ? 'Next Case →'
+            : 'Summary Map →';
+
+    const mobileSummaryCardHtml = `
+      <div class="r3-card r3-s2-mobile-summary-card">
+        <div class="r3-card-kicker">${
+          solved
+            ? `CASE ${c.caseNumber} SOLVED · DIAGNOSTIC BREAKDOWN`
+            : `CASE ${c.caseNumber} · DIAGNOSTIC SUMMARY`
+        }</div>
+        <h3 class="r3-case-title ${th ? 'is-th' : ''}" ${th ? 'lang="th"' : ''}>${escapeHtml(activeTitle)}</h3>
+        ${
+          solved
+            ? `
+              <div class="r3-feedback-bar ok r3-s2-mobile-solved-box">
+                <div class="r3-feedback-msg" ${th ? 'lang="th"' : ''}>${escapeHtml(feedbackMsg)}</div>
+              </div>
+              ${calloutHtml}
+              <div class="r3-s2-mobile-summary-actions">
+                ${
+                  !isLastCase
+                    ? `<button type="button" class="r3-action-btn green" id="r3-s2-summary-next">NEXT CASE →</button>`
+                    : ''
+                }
+                ${
+                  allS2Done || isLastCase
+                    ? `<button type="button" class="r3-action-btn green" id="r3-s2-summary-goto-s3">PART 2: SUMMARY MAP →</button>`
+                    : ''
+                }
+              </div>
+            `
+            : `
+              <div class="r3-s2-mobile-unsolved-box" ${th ? 'lang="th"' : ''}>
+                ${
+                  th
+                    ? 'เลือกคำตอบในขั้นตอนที่ 2 (Choices) เพื่อปลดล็อกคำอธิบายและสรุปเชิงลึกของเคสนี้'
+                    : 'Pick your diagnosis on Step 2 (Choices) to unlock the full diagnostic breakdown for this case.'
+                }
+              </div>
+              <div class="r3-s2-mobile-summary-actions">
+                <button type="button" class="r3-action-btn brick" id="r3-s2-goto-choices">← BACK TO CHOICES</button>
+                ${
+                  !isLastCase
+                    ? `<button type="button" class="r3-action-btn green" id="r3-s2-summary-next">NEXT CASE →</button>`
+                    : `<button type="button" class="r3-action-btn green" id="r3-s2-summary-goto-s3">PART 2: SUMMARY MAP →</button>`
+                }
+              </div>
+            `
+        }
+      </div>
+    `;
+
     return `
-      <section class="r3-station2">
+      <section class="r3-station2" data-s2-page="${this.s2MobilePage}">
         <div class="r3-s2-top">
           <div class="r3-case-tabs">${caseTabs}</div>
           <span class="r3-pill-pixel green">CASES SOLVED: ${this.s2SolvedCases.size}/${STATION2_CASES.length}</span>
@@ -983,6 +1080,11 @@ export class Room3SubcutaneousModal {
           </div>
 
           <div class="r3-card r3-s2-detail-col">
+            <div class="r3-s2-mobile-case-bar">
+              <span class="r3-card-kicker">${escapeHtml(c.patientBadge)}</span>
+              <span class="r3-s2-mobile-case-name" ${th ? 'lang="th"' : ''}>${escapeHtml(activeTitle)}</span>
+            </div>
+
             <div class="r3-fact-block">
               <div class="r3-fact-label">CLINICAL PRESENTATION</div>
               <p class="r3-fact-text" ${th ? 'lang="th"' : ''}>${escapeHtml(activeSummary)}</p>
@@ -1038,7 +1140,15 @@ export class Room3SubcutaneousModal {
               </div>
             </div>
           </div>
+
+          ${mobileSummaryCardHtml}
         </div>
+
+        <nav class="r3-mobile-pager r3-s2-pager" aria-label="Case step navigation">
+          <button type="button" class="r3-pager-btn" id="r3-s2-page-prev" ${this.s2MobilePage === 0 ? 'disabled' : ''}>← Prev</button>
+          <span class="r3-pager-status ${th ? 'is-th' : ''}" ${th ? 'lang="th"' : ''}>${escapeHtml(stepLabels[this.s2MobilePage])}</span>
+          <button type="button" class="r3-pager-btn next" id="r3-s2-page-next">${nextBtnLabel}</button>
+        </nav>
       </section>
     `;
   }
@@ -1118,6 +1228,51 @@ export class Room3SubcutaneousModal {
       `;
     }).join('');
 
+    // Mobile single-disease paged card (hidden on desktop >= 768px)
+    const activeRow = SUMMARY_ROWS[this.s3MobileRowIdx] ?? SUMMARY_ROWS[0];
+    const activeRowFieldsHtml = columns
+      .map((col) => {
+        const slot = this.getSlotForCell(activeRow.id, col.key);
+        const colHeading = th ? col.labelTh : col.label;
+        if (!slot) {
+          const val = activeRow[col.key];
+          const valTh = activeRow[`${col.key}Th` as keyof typeof activeRow] as string;
+          return `
+            <div class="r3-s3-mfield fixed">
+              <div class="r3-s3-mfield-label" ${th ? 'lang="th"' : ''}>${escapeHtml(colHeading)}</div>
+              <div class="r3-cell-text" ${th ? 'lang="th"' : ''}>${escapeHtml(th ? valTh : val)}</div>
+            </div>
+          `;
+        }
+        const placedId = this.s3Placed[slot.id];
+        if (placedId) {
+          const tile = STATION3_TILES.find((t) => t.id === placedId);
+          return `
+            <div class="r3-s3-mfield filled">
+              <div class="r3-s3-mfield-label" ${th ? 'lang="th"' : ''}>${escapeHtml(colHeading)}</div>
+              <div class="r3-placed-chip" ${th ? 'lang="th"' : ''}>
+                ✓ ${escapeHtml(tile ? (th ? tile.labelTh : tile.label) : '')}
+              </div>
+            </div>
+          `;
+        }
+        const isWrong = this.s3WrongSlotId === slot.id;
+        const ready = Boolean(this.s3SelectedTileId);
+        return `
+          <div class="r3-s3-mfield open">
+            <div class="r3-s3-mfield-label" ${th ? 'lang="th"' : ''}>${escapeHtml(colHeading)}</div>
+            <button
+              type="button"
+              class="r3-drop-slot ${ready ? 'ready' : ''} ${isWrong ? 'wrong' : ''}"
+              data-slot-id="${escapeHtml(slot.id)}"
+            >
+              ${ready ? 'TAP TO PLACE' : 'TAP TILE ABOVE'}
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+
     const tilesHtml = remainingTiles
       .map((tile) => {
         const selected = this.s3SelectedTileId === tile.id;
@@ -1154,8 +1309,11 @@ export class Room3SubcutaneousModal {
     return `
       <section class="r3-station3">
         <div class="r3-s3-header-bar">
-          <div>
-            <div class="r3-card-kicker">PART 2 · SUBCUTANEOUS MYCOSES SUMMARY MIND MAP</div>
+          <div class="r3-s3-title-wrap">
+            <div class="r3-card-kicker">
+              <span class="r3-lbl-full">PART 2 · SUBCUTANEOUS MYCOSES SUMMARY MIND MAP</span>
+              <span class="r3-lbl-short">PART 2 · SUMMARY MAP</span>
+            </div>
             <p class="r3-s3-sub" ${th ? 'lang="th"' : ''}>
               ${
                 th
@@ -1183,7 +1341,10 @@ export class Room3SubcutaneousModal {
         }
 
         <div class="r3-card r3-tile-tray">
-          <div class="r3-tray-label">DIAGNOSTIC TILES (${remainingTiles.length} LEFT) — DRAG OR TAP TO SELECT:</div>
+          <div class="r3-tray-label">
+            <span class="r3-lbl-full">DIAGNOSTIC TILES (${remainingTiles.length} LEFT) — DRAG OR TAP TO SELECT:</span>
+            <span class="r3-lbl-short">DIAGNOSTIC TILES (${remainingTiles.length} LEFT) — TAP TO SELECT</span>
+          </div>
           <div class="r3-tile-list">
             ${
               tilesHtml ||
@@ -1215,11 +1376,27 @@ export class Room3SubcutaneousModal {
           </table>
         </div>
 
+        <div class="r3-card r3-s3-mobile-card">
+          <div class="r3-s3-mobile-head">
+            <div class="r3-disease-name">${escapeHtml(activeRow.disease)}</div>
+            <div class="r3-disease-site" ${th ? 'lang="th"' : ''}>${escapeHtml(th ? activeRow.commonSiteTh : activeRow.commonSite)}</div>
+          </div>
+          <div class="r3-s3-mobile-grid">
+            ${activeRowFieldsHtml}
+          </div>
+        </div>
+
         <div class="r3-feedback-bar ${this.s3FeedbackKind}">
           <div class="r3-feedback-msg" ${th ? 'lang="th"' : ''}>
             ${escapeHtml(s3FeedbackText)}
           </div>
         </div>
+
+        <nav class="r3-mobile-pager r3-s3-mobile-pager" aria-label="Disease summary navigation">
+          <button type="button" class="r3-pager-btn" id="r3-s3-row-prev" ${this.s3MobileRowIdx === 0 ? 'disabled' : ''}>← Prev</button>
+          <span class="r3-pager-status">${this.s3MobileRowIdx + 1}/${SUMMARY_ROWS.length} · ${escapeHtml(activeRow.disease)}</span>
+          <button type="button" class="r3-pager-btn next" id="r3-s3-row-next" ${this.s3MobileRowIdx >= SUMMARY_ROWS.length - 1 ? 'disabled' : ''}>Next →</button>
+        </nav>
       </section>
     `;
   }
@@ -1241,9 +1418,9 @@ export class Room3SubcutaneousModal {
         : 'CASE SPOTTER & SUMMARY MAP MASTERED';
 
     const desc = bothDone
-      ? 'You conquered both Station A (MycoStrike Arcade Feature Shooter) and Station B (Rapid Case & Culture Spotter + Summary Mind Map) across all 5 subcutaneous mycoses!'
+      ? 'You conquered Station A (MycoStrike Arcade) and Station B (Case Spotter & Summary Map) across all 5 subcutaneous mycoses!'
       : isArcade
-        ? 'You blasted every diagnostic match across Hyalohyphomycosis, Phaeohyphomycosis, Chromoblastomycosis, Mycetoma, and Sporotrichosis with the twin green pipe lasers!'
+        ? 'Blasted every match across Hyalohyphomycosis, Phaeohyphomycosis, Chromoblastomycosis, Mycetoma & Sporotrichosis with the twin lasers!'
         : 'You solved all 4 clinical cases (including Sporothrix schenckii thermal dimorphism and Scedosporium anamorph/teleomorph forms) and completed the subcutaneous summary matrix!';
 
     const descTh = bothDone
@@ -1255,10 +1432,10 @@ export class Room3SubcutaneousModal {
     const statusRowHtml = `
       <div class="r3-status-summary-row">
         <span class="r3-status-pill ${this.stationACompleted ? 'done' : ''}">
-          STATION A: ARCADE ${this.stationACompleted ? 'COMPLETE ✓' : 'PENDING'}
+          STATION A: ARCADE ${this.stationACompleted ? 'COMPLETE&nbsp;✓' : 'PENDING'}
         </span>
         <span class="r3-status-pill ${this.stationBCompleted ? 'done' : ''}">
-          STATION B: LAB BENCH ${this.stationBCompleted ? 'COMPLETE ✓' : 'PENDING'}
+          STATION B: LAB BENCH ${this.stationBCompleted ? 'COMPLETE&nbsp;✓' : 'PENDING'}
         </span>
       </div>
     `;
@@ -1326,6 +1503,27 @@ export class Room3SubcutaneousModal {
     if (!this.overlayEl) return;
 
     // Header navigation & controls
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-r3-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.r3Mode as Room3StationMode;
+        if (nextMode !== 'arcade' && nextMode !== 'bench') return;
+        if (this.activeMode === nextMode) return;
+        this.activeMode = nextMode;
+        if (nextMode === 'arcade') {
+          this.station = this.stationACompleted ? 'complete' : 1;
+        } else {
+          this.preloadStation2Specimens();
+          if (this.stationBCompleted) {
+            this.station = 'complete';
+          } else {
+            this.station = this.isStation2Done() && !this.isStation3Done() ? 3 : 2;
+          }
+        }
+        this.cb.onPlaySfx('drop', 1.08);
+        this.render();
+      });
+    });
+
     this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-station]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const st = Number(btn.dataset.station) as 1 | 2 | 3;
@@ -1452,9 +1650,28 @@ export class Room3SubcutaneousModal {
     this.bindStation1ActionButtons();
 
     // Station 2 events
+    const goToNextS2Case = (): void => {
+      if (this.s2CaseIdx < STATION2_CASES.length - 1) {
+        this.s2CaseIdx += 1;
+        this.s2MobilePage = 0;
+        this.s2WrongId = null;
+        this.s2Feedback = '';
+        this.s2FeedbackKind = '';
+        this.cb.onPlaySfx('drop', 1.1);
+        this.render();
+      }
+    };
+
+    const goToStation3 = (): void => {
+      this.station = 3;
+      this.cb.onPlaySfx('chime', 1.05);
+      this.render();
+    };
+
     this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-s2-case]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.s2CaseIdx = Number(btn.dataset.s2Case);
+        this.s2MobilePage = 0;
         this.s2WrongId = null;
         this.s2Feedback = '';
         this.s2FeedbackKind = '';
@@ -1480,28 +1697,58 @@ export class Room3SubcutaneousModal {
       this.render();
     });
 
-    this.overlayEl.querySelector('#r3-s2-next')?.addEventListener('click', () => {
-      if (this.s2CaseIdx < STATION2_CASES.length - 1) {
-        this.s2CaseIdx += 1;
-        this.s2WrongId = null;
-        this.s2Feedback = '';
-        this.s2FeedbackKind = '';
-        this.cb.onPlaySfx('drop', 1.1);
+    this.overlayEl.querySelector('#r3-s2-next')?.addEventListener('click', goToNextS2Case);
+    this.overlayEl.querySelector('#r3-s2-summary-next')?.addEventListener('click', goToNextS2Case);
+    this.overlayEl.querySelector('#r3-goto-s3')?.addEventListener('click', goToStation3);
+    this.overlayEl.querySelector('#r3-s2-summary-goto-s3')?.addEventListener('click', goToStation3);
+
+    this.overlayEl.querySelector('#r3-s2-goto-choices')?.addEventListener('click', () => {
+      this.s2MobilePage = 1;
+      this.cb.onPlaySfx('drop', 1.05);
+      this.render();
+    });
+
+    this.overlayEl.querySelector('#r3-s2-page-prev')?.addEventListener('click', () => {
+      if (this.s2MobilePage > 0) {
+        this.s2MobilePage = (this.s2MobilePage - 1) as 0 | 1 | 2;
+        this.cb.onPlaySfx('drop', 1.0);
         this.render();
       }
     });
 
-    this.overlayEl.querySelector('#r3-goto-s3')?.addEventListener('click', () => {
-      this.station = 3;
-      this.cb.onPlaySfx('chime', 1.05);
-      this.render();
+    this.overlayEl.querySelector('#r3-s2-page-next')?.addEventListener('click', () => {
+      if (this.s2MobilePage < 2) {
+        this.s2MobilePage = (this.s2MobilePage + 1) as 0 | 1 | 2;
+        this.cb.onPlaySfx('drop', 1.05);
+        this.render();
+      } else if (this.s2CaseIdx < STATION2_CASES.length - 1) {
+        goToNextS2Case();
+      } else {
+        goToStation3();
+      }
     });
 
-    // Station 3 events (drag-and-drop + tap-to-place)
+    // Station 3 events (drag-and-drop + tap-to-place + mobile row pager)
     this.overlayEl.querySelector('#r3-s3-clue-btn')?.addEventListener('click', () => {
       this.s3ClueShown = !this.s3ClueShown;
       this.cb.onPlaySfx('drop', 1.15);
       this.render();
+    });
+
+    this.overlayEl.querySelector('#r3-s3-row-prev')?.addEventListener('click', () => {
+      if (this.s3MobileRowIdx > 0) {
+        this.s3MobileRowIdx -= 1;
+        this.cb.onPlaySfx('drop', 1.0);
+        this.render();
+      }
+    });
+
+    this.overlayEl.querySelector('#r3-s3-row-next')?.addEventListener('click', () => {
+      if (this.s3MobileRowIdx < SUMMARY_ROWS.length - 1) {
+        this.s3MobileRowIdx += 1;
+        this.cb.onPlaySfx('drop', 1.05);
+        this.render();
+      }
     });
 
     this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-tile-id]').forEach((tileBtn) => {
@@ -1814,56 +2061,109 @@ export class Room3SubcutaneousModal {
     }
 
     // Spawn or reuse floating target states for the active round
+    const isNarrowArena = arenaW < 520;
     if (this.s1TargetsRoundIdx !== this.s1RoundIdx || this.s1Targets.length !== round.options.length) {
       this.s1TargetsRoundIdx = this.s1RoundIdx;
       const count = round.options.length;
-      const topRowCount = Math.ceil(count / 2);
-      const bottomRowCount = count - topRowCount;
-      const usableH = Math.max(140, arenaH - 108);
 
-      this.s1Targets = round.options.map((opt, idx) => {
-        const el = this.s1TargetEls.get(opt.id);
-        const w = el ? Math.max(175, el.offsetWidth) : 230;
-        const h = el ? Math.max(64, el.offsetHeight) : 72;
+      if (isNarrowArena) {
+        // 2-column staggered grid (2 + 2 + 1) so cards never overlap on narrow portrait screens
+        const cols = 2;
+        const rows = Math.ceil(count / cols);
+        const padX = 8;
+        const padTop = 10;
+        const padBottom = 64;
+        const usableH = Math.max(150, arenaH - padTop - padBottom);
+        const rowH = usableH / rows;
 
-        const isTop = idx < topRowCount;
-        const rowCount = isTop ? topRowCount : Math.max(1, bottomRowCount);
-        const colIdx = isTop ? idx : idx - topRowCount;
-        const colSpacing = Math.max(w + 16, (arenaW - 36) / rowCount);
-        const startX = Math.max(16, (arenaW - colSpacing * rowCount) * 0.5 + (colSpacing - w) * 0.5);
-        const x = Math.max(14, Math.min(arenaW - w - 14, startX + colIdx * colSpacing));
-        const y = isTop
-          ? Math.max(16, usableH * 0.14)
-          : Math.max(16 + h + 18, Math.min(usableH - h + 12, usableH * 0.58));
+        this.s1Targets = round.options.map((opt, idx) => {
+          const el = this.s1TargetEls.get(opt.id);
+          const fallbackW = Math.min(158, Math.floor((arenaW - padX * 3) / 2));
+          const w = el ? Math.min(fallbackW, Math.max(108, el.offsetWidth)) : fallbackW;
+          const h = el ? Math.max(44, el.offsetHeight) : 48;
 
-        const dirX = idx % 2 === 0 ? 1 : -1;
-        const dirY = idx % 3 === 0 ? 1 : -1;
-        const speedX = 20 + ((idx * 7 + this.s1RoundIdx * 5) % 14);
-        const speedY = 11 + ((idx * 5 + this.s1RoundIdx * 3) % 9);
+          const rowIdx = Math.floor(idx / cols);
+          const itemsInRow = rowIdx === rows - 1 ? count - rowIdx * cols : cols;
+          const colIdx = idx % cols;
+          const slotW = (arenaW - padX * 2) / itemsInRow;
+          const x = Math.max(
+            padX,
+            Math.min(arenaW - w - padX, padX + colIdx * slotW + (slotW - w) * 0.5)
+          );
+          const y = Math.max(
+            padTop,
+            Math.min(arenaH - h - padBottom, padTop + rowIdx * rowH + Math.max(0, (rowH - h) * 0.5))
+          );
 
-        return {
-          id: opt.id,
-          idx,
-          x,
-          y,
-          vx: dirX * speedX,
-          vy: dirY * speedY,
-          w,
-          h,
-          bobPhase: idx * 1.25,
-          bobSpeed: 1.7 + (idx % 3) * 0.35,
-        };
-      });
+          const dirX = idx % 2 === 0 ? 1 : -1;
+          const dirY = idx % 3 === 0 ? 1 : -1;
+          const speedX = 11 + ((idx * 5 + this.s1RoundIdx * 3) % 8);
+          const speedY = 7 + ((idx * 3 + this.s1RoundIdx * 2) % 6);
+
+          return {
+            id: opt.id,
+            idx,
+            x,
+            y,
+            vx: dirX * speedX,
+            vy: dirY * speedY,
+            w,
+            h,
+            bobPhase: idx * 1.25,
+            bobSpeed: 1.5 + (idx % 3) * 0.25,
+          };
+        });
+      } else {
+        const topRowCount = Math.ceil(count / 2);
+        const bottomRowCount = count - topRowCount;
+        const usableH = Math.max(140, arenaH - 108);
+
+        this.s1Targets = round.options.map((opt, idx) => {
+          const el = this.s1TargetEls.get(opt.id);
+          const w = el ? Math.max(175, el.offsetWidth) : 230;
+          const h = el ? Math.max(64, el.offsetHeight) : 72;
+
+          const isTop = idx < topRowCount;
+          const rowCount = isTop ? topRowCount : Math.max(1, bottomRowCount);
+          const colIdx = isTop ? idx : idx - topRowCount;
+          const colSpacing = Math.max(w + 16, (arenaW - 36) / rowCount);
+          const startX = Math.max(16, (arenaW - colSpacing * rowCount) * 0.5 + (colSpacing - w) * 0.5);
+          const x = Math.max(14, Math.min(arenaW - w - 14, startX + colIdx * colSpacing));
+          const y = isTop
+            ? Math.max(16, usableH * 0.14)
+            : Math.max(16 + h + 18, Math.min(usableH - h + 12, usableH * 0.58));
+
+          const dirX = idx % 2 === 0 ? 1 : -1;
+          const dirY = idx % 3 === 0 ? 1 : -1;
+          const speedX = 20 + ((idx * 7 + this.s1RoundIdx * 5) % 14);
+          const speedY = 11 + ((idx * 5 + this.s1RoundIdx * 3) % 9);
+
+          return {
+            id: opt.id,
+            idx,
+            x,
+            y,
+            vx: dirX * speedX,
+            vy: dirY * speedY,
+            w,
+            h,
+            bobPhase: idx * 1.25,
+            bobSpeed: 1.7 + (idx % 3) * 0.35,
+          };
+        });
+      }
     } else {
       // Refresh measured dimensions after re-render
       for (const t of this.s1Targets) {
         const el = this.s1TargetEls.get(t.id);
         if (el) {
-          t.w = Math.max(160, el.offsetWidth);
-          t.h = Math.max(58, el.offsetHeight);
+          t.w = isNarrowArena ? Math.max(108, el.offsetWidth) : Math.max(160, el.offsetWidth);
+          t.h = isNarrowArena ? Math.max(44, el.offsetHeight) : Math.max(58, el.offsetHeight);
         }
-        t.x = Math.max(12, Math.min(arenaW - t.w - 12, t.x));
-        t.y = Math.max(12, Math.min(arenaH - t.h - 92, t.y));
+        const padX = isNarrowArena ? 8 : 12;
+        const padB = isNarrowArena ? 64 : 92;
+        t.x = Math.max(padX, Math.min(arenaW - t.w - padX, t.x));
+        t.y = Math.max(10, Math.min(arenaH - t.h - padB, t.y));
       }
     }
 
@@ -1925,9 +2225,10 @@ export class Room3SubcutaneousModal {
 
     // 2. Gently drift floating targets when round is active
     const solved = this.s1SolvedRounds.has(this.s1RoundIdx);
-    const padX = 14;
-    const padTop = 14;
-    const padBottom = arenaW < 640 ? 78 : 96;
+    const isNarrowArena = arenaW < 520;
+    const padX = isNarrowArena ? 8 : 14;
+    const padTop = isNarrowArena ? 10 : 14;
+    const padBottom = isNarrowArena ? 64 : arenaW < 640 ? 78 : 96;
 
     if (!solved) {
       for (const t of this.s1Targets) {
@@ -1955,7 +2256,7 @@ export class Room3SubcutaneousModal {
       }
 
       // Pairwise soft separation so floating cards never overlap or obscure labels
-      const sepGap = 14;
+      const sepGap = isNarrowArena ? 8 : 14;
       for (let i = 0; i < this.s1Targets.length; i++) {
         for (let j = i + 1; j < this.s1Targets.length; j++) {
           const a = this.s1Targets[i];
@@ -1993,6 +2294,14 @@ export class Room3SubcutaneousModal {
           }
         }
       }
+
+      // Re-clamp inside arena bounds after separation
+      if (isNarrowArena) {
+        for (const t of this.s1Targets) {
+          t.x = Math.max(padX, Math.min(Math.max(padX, arenaW - t.w - padX), t.x));
+          t.y = Math.max(padTop, Math.min(Math.max(padTop, arenaH - t.h - padBottom), t.y));
+        }
+      }
     }
 
     // 3. Decay turret recoil and age active laser beams
@@ -2024,12 +2333,13 @@ export class Room3SubcutaneousModal {
   } {
     const arenaW = this.s1ArenaRect.width;
     const arenaH = this.s1ArenaRect.height;
+    const narrow = arenaW < 520;
     const compact = arenaW < 640;
-    const pipeW = compact ? 42 : 58;
-    const pipeH = compact ? 54 : 76;
-    const pipeInset = compact ? 10 : 18;
-    const mountOffset = compact ? 18 : 23;
-    const barrelLen = compact ? 28 : 36;
+    const pipeW = narrow ? 34 : compact ? 42 : 58;
+    const pipeH = narrow ? 42 : compact ? 54 : 76;
+    const pipeInset = narrow ? 8 : compact ? 10 : 18;
+    const mountOffset = narrow ? 14 : compact ? 18 : 23;
+    const barrelLen = narrow ? 22 : compact ? 28 : 36;
 
     const leftBaseX = pipeInset + pipeW * 0.5;
     const leftBaseY = arenaH - 14 - pipeH - mountOffset;
